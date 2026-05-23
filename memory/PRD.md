@@ -1,6 +1,38 @@
 # Agile Healthcare - B2B Medical Device Platform PRD
 
 
+## Recent Changes (Feb 2026 — SEO Insights Admin Dashboard + Live GSC Pipeline)
+1. **Backend** — new `routes/seo_insights.py`:
+   - `GET /api/admin/seo/insights?site_url=…&days=…` — pulls live GSC query data via existing `services/gsc.py`, aggregates duplicate rows, computes:
+     - Summary: total impressions/clicks, avg CTR, avg position, query count, **branded share %** (queries containing "agile/agileortho/agile healthcare").
+     - **Near Page 1** bucket: queries at position 5–20 with ≥5 impressions, sorted by impressions desc.
+     - **Quick Wins** bucket: queries with ≥20 impressions, CTR below half of overall avg, position ≤15 (rewrite title/description candidates).
+     - **Top Winners**: queries at position 1–4 with ≥1 click.
+     - **Top Pages**: pages ranked by impressions with per-page clicks/CTR/position.
+   - `POST /api/admin/seo/buy-page-suggestion` — given a query, returns a ready-to-paste BUY_PAGES config row with detected city/division, generated slug/h1/metaTitle/description/keywords/intro/filters/areaServed/4 FAQs.
+
+2. **Frontend** — new `pages/AdminSeoInsights.jsx` (`/admin/seo-insights`):
+   - Connection-status guard: shows "Connect Search Console" CTA if not connected; otherwise live data view.
+   - 6 KPI tiles (Impressions / Clicks / Avg CTR / Avg Position / Queries / Branded share).
+   - 7/28/90-day toggle + Refresh.
+   - 4 sortable tabs with live counts: Near page 1, Quick wins, Top winners, Top pages.
+   - Per-row "Suggest page" action → modal showing the BUY_PAGES config JSON with copy-to-clipboard button.
+   - Position pills color-coded (green <5, amber ≤10, slate >10).
+   - Clickable landing-page links (open in new tab).
+
+3. **Routing & nav** — `/admin/seo-insights` route added to App.js; "SEO Insights" link added to AdminLayout sidebar (Target icon).
+
+4. **Verified end-to-end** with the user's live data:
+   - GSC connected since 2026-04-19, 4 properties available, `sc-domain:agileortho.in` is the working site.
+   - Last-28-day snapshot: 591 impressions / 22 clicks / 3.72% CTR / position 21 / 138 queries / 30.1% branded share.
+   - 9 near-page-1 opportunities identified (flomero valve pos 9.3 / 34 impr, surgical shop near me pos 10.3 / 21 impr, misso robotic system pos 19.1 / 18 impr, etc.) — actionable list visible in admin UI.
+   - `POST /buy-page-suggestion` confirmed working — returns clean JSON snippet ready to paste.
+   - Screenshot smoke test passed: all 6 KPIs, 4 tabs with correct counts, 9-row near-page-1 table rendering correctly.
+
+**Workflow now possible**: Admin opens /admin/seo-insights → sees near-page-1 queries → clicks "Suggest page" on a high-impression underserved query → copies the generated config → pastes into `/next-app/lib/buyPages.js` → redeploys to ship a new SSG landing page exactly matching what Google is already showing the site for. This closes the loop between *what users search for* and *what pages we have indexed*.
+
+
+
 ## Recent Changes (Feb 2026 — Buying-Guide Articles: 6 Long-Form Pages)
 1. **`next-app/lib/guides.js` (new)** — config of 6 long-form research articles (1000–1500 words each), each with structured `body` array of typed sections (p, h2, h3, ul, ol, table, callout, cta, quote) so content can be edited without touching renderer.
 

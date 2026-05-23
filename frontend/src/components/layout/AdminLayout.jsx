@@ -1,6 +1,6 @@
 import { Outlet, Link, useLocation, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { LayoutDashboard, Users, Package, LogOut, ChevronRight, BarChart3, Kanban, FileUp, MessageCircle, ClipboardCheck, Network, Zap, TrendingUp, Send, Brain, FileText } from "lucide-react";
+import { LayoutDashboard, Users, Package, LogOut, ChevronRight, BarChart3, Kanban, FileUp, MessageCircle, ClipboardCheck, Network, Zap, TrendingUp, Send, Brain, FileText, Target } from "lucide-react";
 
 const API_URL = process.env.REACT_APP_BACKEND_URL;
 
@@ -50,6 +50,7 @@ export const AdminLayout = () => {
     { to: "/admin/outbound", icon: Send, label: "Outbound" },
     { to: "/admin/ai", icon: Brain, label: "AI Handler" },
     { to: "/admin/brochures", icon: FileText, label: "Brochures" },
+    { to: "/admin/seo-insights", icon: Target, label: "SEO Insights" },
     { to: "/admin/review", icon: ClipboardCheck, label: "Review" },
   ];
 
