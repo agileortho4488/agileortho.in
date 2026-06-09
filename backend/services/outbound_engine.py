@@ -220,7 +220,7 @@ async def delete_rule(rule_id: str) -> int:
 # ============================================================
 # Template token substitution
 # ============================================================
-def _render_tokens(values: list, lead: dict, tracking_id: str) -> list:
+def _render_tokens(values: list, lead: dict, tracking_id: str, ai_opener: str = "") -> list:
     out = []
     ctx = {
         "name": lead.get("name", "Doctor"),
@@ -228,6 +228,7 @@ def _render_tokens(values: list, lead: dict, tracking_id: str) -> list:
         "district": lead.get("district", ""),
         "product_interest": lead.get("product_interest", "orthopedic implants"),
         "category": lead.get("gmaps_category", "clinic"),
+        "ai_opener": ai_opener or lead.get("ai_opener", ""),
         "tracking_id": tracking_id,
     }
     for v in values or []:
@@ -251,8 +252,17 @@ async def send_outbound(lead: dict, rule: dict) -> dict:
         return {"sent": False, "error": "no_phone"}
 
     tracking_id = uuid.uuid4().hex[:16]
-    body_values = _render_tokens(rule.get("body_values"), lead, tracking_id)
-    header_values = _render_tokens(rule.get("header_values"), lead, tracking_id)
+
+    # Angle A — personalized AI opener. Only generate when the rule actually
+    # uses the {{ai_opener}} token (saves Claude calls + caches on the lead).
+    ai_opener = ""
+    rule_values = (rule.get("body_values") or []) + (rule.get("header_values") or [])
+    if any("{{ai_opener}}" in str(v) for v in rule_values):
+        from services.outbound_personalizer import ensure_opener_for_send
+        ai_opener = await ensure_opener_for_send(lead)
+
+    body_values = _render_tokens(rule.get("body_values"), lead, tracking_id, ai_opener)
+    header_values = _render_tokens(rule.get("header_values"), lead, tracking_id, ai_opener)
     button_values = rule.get("button_values") or {}
 
     send_doc = {

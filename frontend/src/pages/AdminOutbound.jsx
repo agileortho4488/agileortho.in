@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
 import {
   Send, Pause, Play, RefreshCw, Plus, Trash2, Settings, AlertTriangle,
-  CheckCircle2, Clock, MousePointerClick, ThumbsUp, MessageSquare, Flame,
+  CheckCircle2, Clock, MousePointerClick, ThumbsUp, MessageSquare, Flame, Sparkles,
 } from "lucide-react";
 import api from "../lib/api";
 
@@ -210,6 +210,9 @@ export default function AdminOutbound() {
         )}
       </div>
 
+      {/* Personalized AI openers (Angle A) */}
+      <OpenerPanel />
+
       {/* Recent sends */}
       <div className="bg-white border border-slate-200 rounded-sm" data-testid="outbound-recent">
         <div className="px-4 py-3 border-b border-slate-200 flex items-center gap-2">
@@ -331,7 +334,8 @@ function RuleEditor({ rule, onClose, onSave }) {
         <Field label="Name"><input required value={form.name || ""} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-sm text-sm" data-testid="rule-name" /></Field>
         <Field label="Interakt template name"><input required value={form.template_name || ""} onChange={(e) => setForm({ ...form, template_name: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-sm text-sm font-mono" placeholder="ao_optin_v1" data-testid="rule-template" /></Field>
         <Field label="Body values (comma-separated tokens)"><input value={form.body_values_str} onChange={(e) => setForm({ ...form, body_values_str: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-sm text-sm font-mono" placeholder="{{product_interest}}, {{name}}" data-testid="rule-body-values" /></Field>
-        <p className="text-[11px] text-slate-500 -mt-2">Supported tokens: {`{{name}}, {{hospital}}, {{district}}, {{product_interest}}, {{category}}, {{tracking_id}}`}</p>
+        <p className="text-[11px] text-slate-500 -mt-2">Supported tokens: {`{{name}}, {{hospital}}, {{district}}, {{product_interest}}, {{category}}, {{ai_opener}}, {{tracking_id}}`}</p>
+        <p className="text-[11px] text-indigo-600 -mt-1">💡 <b>{`{{ai_opener}}`}</b> = Claude-generated personalized first line based on each lead's specialty (Angle A). Preview it in the "Personalized AI openers" panel.</p>
         <div className="grid grid-cols-2 gap-2">
           <Field label="Match source"><input value={form.match_source} onChange={(e) => setForm({ ...form, match_source: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-sm text-sm font-mono" placeholder="google_maps" data-testid="rule-match-source" /></Field>
           <Field label="Match status"><input value={form.match_status} onChange={(e) => setForm({ ...form, match_status: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-sm text-sm font-mono" placeholder="new" /></Field>
@@ -406,6 +410,109 @@ function Field({ label, children }) {
     <div>
       <label className="text-xs uppercase tracking-wide font-bold text-slate-600 mb-1 block">{label}</label>
       {children}
+    </div>
+  );
+}
+
+function OpenerPanel() {
+  const [leads, setLeads] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [busyPhone, setBusyPhone] = useState("");
+  const [batchRunning, setBatchRunning] = useState(false);
+
+  const loadSamples = useCallback(() => {
+    setLoading(true);
+    api.get("/api/admin/outbound/opener/samples?source=google_maps&limit=8")
+      .then((r) => setLeads(r.data.leads || []))
+      .catch(() => toast.error("Failed to load lead samples"))
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => { loadSamples(); }, [loadSamples]);
+
+  const preview = async (lead) => {
+    setBusyPhone(lead.phone_whatsapp);
+    try {
+      const res = await api.post("/api/admin/outbound/opener/preview", {
+        phone: lead.phone_whatsapp, force: true,
+      });
+      setLeads((prev) => prev.map((l) =>
+        l.phone_whatsapp === lead.phone_whatsapp
+          ? { ...l, ai_opener: res.data.opener, ai_opener_source: res.data.source }
+          : l));
+      toast.success(res.data.source === "fallback" ? "Opener generated (fallback)" : "AI opener generated");
+    } catch {
+      toast.error("Preview failed");
+    } finally { setBusyPhone(""); }
+  };
+
+  const runBatch = async () => {
+    setBatchRunning(true);
+    try {
+      const res = await api.post("/api/admin/outbound/opener/generate-batch", {
+        source: "google_maps", limit: 50, force: false,
+      });
+      toast.success(`Generated ${res.data.ai_generated} AI + ${res.data.fallback_used} fallback openers for ${res.data.processed} leads`);
+      loadSamples();
+    } catch {
+      toast.error("Batch generation failed");
+    } finally { setBatchRunning(false); }
+  };
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-sm" data-testid="opener-panel">
+      <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-2">
+          <Sparkles size={14} className="text-indigo-500" />
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">Personalized AI openers <span className="text-[10px] font-bold uppercase bg-indigo-50 text-indigo-600 px-1.5 py-0.5 rounded ml-1">Angle A</span></h3>
+            <p className="text-[11px] text-slate-500">Claude writes a tailored first line per lead's specialty. Use the <span className="font-mono">{`{{ai_opener}}`}</span> token in any rule's body values.</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <button onClick={loadSamples} className="inline-flex items-center gap-1 px-2 py-1 text-xs border border-slate-200 rounded hover:border-slate-300" data-testid="opener-refresh">
+            <RefreshCw size={12} /> Refresh
+          </button>
+          <button onClick={runBatch} disabled={batchRunning} className="inline-flex items-center gap-1 px-2.5 py-1 text-xs bg-indigo-600 text-white rounded hover:bg-indigo-700 disabled:opacity-60" data-testid="opener-batch-btn">
+            <Sparkles size={12} /> {batchRunning ? "Generating…" : "Pre-generate 50"}
+          </button>
+        </div>
+      </div>
+      {loading && leads.length === 0 ? (
+        <div className="p-6 text-center text-sm text-slate-400">Loading samples…</div>
+      ) : leads.length === 0 ? (
+        <div className="p-6 text-center text-sm text-slate-400">No Google Maps leads found.</div>
+      ) : (
+        <div className="divide-y divide-slate-100">
+          {leads.map((l) => (
+            <div key={l.phone_whatsapp} className="px-4 py-3 flex items-start justify-between gap-4" data-testid={`opener-row-${l.phone_whatsapp}`}>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-sm font-semibold text-slate-900 truncate">{l.hospital_clinic || l.name || l.phone_whatsapp}</span>
+                  {l.gmaps_category && <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">{l.gmaps_category}</span>}
+                  {l.district && <span className="text-[10px] text-slate-400">{l.district}</span>}
+                </div>
+                {l.ai_opener ? (
+                  <p className="text-sm text-slate-700 mt-1 italic">
+                    "{l.ai_opener}"
+                    <span className={`ml-2 text-[10px] not-italic font-bold uppercase px-1 py-0.5 rounded ${l.ai_opener_source === "fallback" ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"}`}>{l.ai_opener_source || "ai"}</span>
+                  </p>
+                ) : (
+                  <p className="text-xs text-slate-400 mt-1">No opener yet — click Generate to preview.</p>
+                )}
+              </div>
+              <button
+                onClick={() => preview(l)}
+                disabled={busyPhone === l.phone_whatsapp}
+                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 text-xs border border-indigo-300 text-indigo-700 rounded-sm font-semibold hover:bg-indigo-50 disabled:opacity-60"
+                data-testid={`opener-generate-${l.phone_whatsapp}`}
+              >
+                <Sparkles size={12} /> {busyPhone === l.phone_whatsapp ? "…" : (l.ai_opener ? "Regenerate" : "Generate")}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

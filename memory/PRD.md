@@ -1,6 +1,28 @@
 # Agile Healthcare - B2B Medical Device Platform PRD
 
 
+## Recent Changes (Jun 9, 2026 — Angle A: Personalized AI Outbound Openers)
+**Goal**: Replace rigid generic first-touch WhatsApp templates with Claude-generated, specialty-aware opener lines per scraped hospital.
+
+**Constraint respected**: WhatsApp cold outbound requires an approved template, so personalization flows through a template **body variable** (`{{ai_opener}}`), not free-form text.
+
+**Backend**:
+- New `services/outbound_personalizer.py`:
+  - `generate_opener(lead, force)` — Claude Sonnet writes a ≤20-word, single-line, emoji-free opener referencing the lead's `gmaps_category` / `gmaps_search_query` / district, bridging to the relevant Meril category. Cached on the lead (`ai_opener`, `ai_opener_source`, `ai_opener_at`) so Claude is called once per lead.
+  - `_sanitize()` — strips newlines/tabs/emojis/quotes, collapses whitespace, caps 200 chars, drops dangling trailing prepositions (template-safe for Interakt/Meta).
+  - `_fallback_opener()` — deterministic category-based opener when Claude fails.
+  - `preview_opener`, `sample_leads_with_openers`, `generate_batch` (capped ≤100) helpers.
+- `services/outbound_engine.py`: `{{ai_opener}}` token wired into `_render_tokens`; `send_outbound` only generates the opener when a rule actually uses the token (cost control).
+- `routes/outbound.py`: `GET /api/admin/outbound/opener/samples`, `POST /opener/preview`, `POST /opener/generate-batch`.
+
+**Frontend** (`pages/AdminOutbound.jsx` → Campaigns tab):
+- New "Personalized AI openers (Angle A)" panel: lists Google-Maps lead samples with their cached opener, per-row Generate/Regenerate, and "Pre-generate 50" batch button.
+- RuleEditor token hint updated with `{{ai_opener}}` + explainer.
+
+**Verified**: curl preview returns clean specialty-aware openers (ortho/dental-trauma/multispecialty/cardio all correct); batch generated 5/5 AI openers; caching confirmed (force=false → cache); 6/6 pytest pass (`tests/test_outbound_personalizer.py`); UI screenshot shows panel rendering with live openers.
+
+
+
 ## Recent Changes (Feb 2026 — Admin Navigation Consolidated: 14 tabs → 3)
 **User feedback**: too many sidebar tabs, wanted minimal/automated. Revamped the admin shell so all functionality is still accessible but the surface area shrinks dramatically.
 

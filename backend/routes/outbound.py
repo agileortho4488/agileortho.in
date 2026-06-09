@@ -189,6 +189,44 @@ async def manual_tick(_=Depends(admin_required)):
 
 
 # ============================================================
+# Angle A — Personalized AI openers
+# ============================================================
+from services import outbound_personalizer as personalizer
+
+
+@router.get("/api/admin/outbound/opener/samples")
+async def opener_samples(source: str = "google_maps", limit: int = 8, _=Depends(admin_required)):
+    rows = await personalizer.sample_leads_with_openers(source=source, limit=min(int(limit), 25))
+    return {"leads": rows, "total": len(rows)}
+
+
+@router.post("/api/admin/outbound/opener/preview")
+async def opener_preview(request: Request, _=Depends(admin_required)):
+    """Generate a fresh personalized opener for one lead (no message sent)."""
+    body = await request.json()
+    res = await personalizer.preview_opener(
+        lead_id=body.get("lead_id", ""),
+        phone=body.get("phone", ""),
+        force=bool(body.get("force", True)),
+    )
+    if res.get("error"):
+        raise HTTPException(404, res["error"])
+    return res
+
+
+@router.post("/api/admin/outbound/opener/generate-batch")
+async def opener_generate_batch(request: Request, _=Depends(admin_required)):
+    """Pre-generate + cache openers for a capped batch of matching leads."""
+    body = await request.json() if await request.body() else {}
+    return await personalizer.generate_batch(
+        source=body.get("source", "google_maps"),
+        status=body.get("status", ""),
+        limit=int(body.get("limit", 50)),
+        force=bool(body.get("force", False)),
+    )
+
+
+# ============================================================
 # Public click tracking (NO AUTH — this is the link in WhatsApp templates)
 # ============================================================
 @router.get("/api/track/click")
