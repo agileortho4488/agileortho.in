@@ -37,21 +37,9 @@ export const AdminLayout = () => {
   };
 
   const links = [
-    { to: "/admin", icon: LayoutDashboard, label: "Dashboard" },
-    { to: "/admin/pipeline", icon: Kanban, label: "Pipeline" },
-    { to: "/admin/leads", icon: Users, label: "Leads" },
-    { to: "/admin/analytics", icon: BarChart3, label: "Analytics" },
-    { to: "/admin/knowledge-graph", icon: Network, label: "Knowledge Graph" },
+    { to: "/admin", icon: LayoutDashboard, label: "Overview" },
     { to: "/admin/products", icon: Package, label: "Products" },
-    { to: "/admin/imports", icon: FileUp, label: "PDF Import" },
-    { to: "/admin/whatsapp", icon: MessageCircle, label: "WhatsApp" },
-    { to: "/admin/whatsapp-funnel", icon: Zap, label: "WA Funnel" },
-    { to: "/admin/market-intelligence", icon: TrendingUp, label: "Market Intel" },
-    { to: "/admin/outbound", icon: Send, label: "Outbound" },
-    { to: "/admin/ai", icon: Brain, label: "AI Handler" },
-    { to: "/admin/brochures", icon: FileText, label: "Brochures" },
-    { to: "/admin/seo-insights", icon: Target, label: "SEO Insights" },
-    { to: "/admin/review", icon: ClipboardCheck, label: "Review" },
+    { to: "/admin/marketing", icon: TrendingUp, label: "Marketing & Leads" },
   ];
 
   const isActive = (path) => {

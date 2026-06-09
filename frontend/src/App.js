@@ -3,56 +3,48 @@ import { Toaster } from "sonner";
 import { AdminLayout } from "./components/layout/AdminLayout";
 import AdminLogin from "./pages/AdminLogin";
 import AdminDashboard from "./pages/AdminDashboard";
-import AdminPipeline from "./pages/AdminPipeline";
-import AdminLeads from "./pages/AdminLeads";
-import AdminAnalytics from "./pages/AdminAnalytics";
-import AdminProducts from "./pages/AdminProducts";
-import AdminImports from "./pages/AdminImports";
-import AdminWhatsApp from "./pages/AdminWhatsApp";
-import AdminReview from "./pages/AdminReview";
-import AdminKnowledgeGraph from "./pages/AdminKnowledgeGraph";
-import AdminWhatsAppFunnel from "./pages/AdminWhatsAppFunnel";
-import AdminMarketIntelligence from "./pages/AdminMarketIntelligence";
-import AdminOutbound from "./pages/AdminOutbound";
-import AdminAIHandler from "./pages/AdminAIHandler";
-import AdminBrochures from "./pages/AdminBrochures";
-import AdminSeoInsights from "./pages/AdminSeoInsights";
+import AdminProductsHub from "./pages/AdminProductsHub";
+import AdminMarketingHub from "./pages/AdminMarketingHub";
 import "./App.css";
 
 /**
  * Agile Ortho — Internal Admin Console
  *
- * Public website (home, catalog, products, districts, etc.) lives on the
- * Next.js deployment at https://agileortho.in. This CRA is now **admin-only**:
- * - /             → redirects to /admin/login
- * - /admin/login  → password login
- * - /admin/*      → protected CRM + catalog management routes
+ * Simplified Feb-2026 navigation:
+ *   /admin            → Overview (compact dashboard)
+ *   /admin/products   → Products hub (Catalog / CSV / Brochures / Review)
+ *   /admin/marketing  → Marketing hub (Pipeline / Leads / Campaigns / AI & WA / Insights)
+ *
+ * All previous deep routes (/admin/leads, /admin/outbound, /admin/ai, …) are
+ * preserved as redirects into the new hubs so saved bookmarks keep working.
  */
 function App() {
   return (
     <BrowserRouter>
       <Toaster position="top-right" richColors closeButton />
       <Routes>
-        {/* Root + anything not-matching → admin login */}
         <Route path="/" element={<Navigate to="/admin/login" replace />} />
         <Route path="/admin/login" element={<AdminLogin />} />
 
         <Route element={<AdminLayout />}>
           <Route path="/admin" element={<AdminDashboard />} />
-          <Route path="/admin/pipeline" element={<AdminPipeline />} />
-          <Route path="/admin/leads" element={<AdminLeads />} />
-          <Route path="/admin/analytics" element={<AdminAnalytics />} />
-          <Route path="/admin/products" element={<AdminProducts />} />
-          <Route path="/admin/imports" element={<AdminImports />} />
-          <Route path="/admin/whatsapp" element={<AdminWhatsApp />} />
-          <Route path="/admin/review" element={<AdminReview />} />
-          <Route path="/admin/knowledge-graph" element={<AdminKnowledgeGraph />} />
-          <Route path="/admin/whatsapp-funnel" element={<AdminWhatsAppFunnel />} />
-          <Route path="/admin/market-intelligence" element={<AdminMarketIntelligence />} />
-          <Route path="/admin/outbound" element={<AdminOutbound />} />
-          <Route path="/admin/ai" element={<AdminAIHandler />} />
-          <Route path="/admin/brochures" element={<AdminBrochures />} />
-          <Route path="/admin/seo-insights" element={<AdminSeoInsights />} />
+          <Route path="/admin/products" element={<AdminProductsHub />} />
+          <Route path="/admin/marketing" element={<AdminMarketingHub />} />
+
+          {/* Legacy redirects — preserve old bookmarks */}
+          <Route path="/admin/pipeline"          element={<Navigate to="/admin/marketing?tab=pipeline" replace />} />
+          <Route path="/admin/leads"             element={<Navigate to="/admin/marketing?tab=leads" replace />} />
+          <Route path="/admin/analytics"         element={<Navigate to="/admin/marketing?tab=insights&sub=analytics" replace />} />
+          <Route path="/admin/imports"           element={<Navigate to="/admin/products?tab=imports" replace />} />
+          <Route path="/admin/whatsapp"          element={<Navigate to="/admin/marketing?tab=ai-wa&sub=wa" replace />} />
+          <Route path="/admin/review"            element={<Navigate to="/admin/products?tab=review" replace />} />
+          <Route path="/admin/knowledge-graph"   element={<Navigate to="/admin/marketing?tab=insights&sub=kg" replace />} />
+          <Route path="/admin/whatsapp-funnel"   element={<Navigate to="/admin/marketing?tab=ai-wa&sub=funnel" replace />} />
+          <Route path="/admin/market-intelligence" element={<Navigate to="/admin/marketing?tab=insights&sub=intel" replace />} />
+          <Route path="/admin/outbound"          element={<Navigate to="/admin/marketing?tab=outbound" replace />} />
+          <Route path="/admin/ai"                element={<Navigate to="/admin/marketing?tab=ai-wa&sub=ai" replace />} />
+          <Route path="/admin/brochures"         element={<Navigate to="/admin/products?tab=brochures" replace />} />
+          <Route path="/admin/seo-insights"      element={<Navigate to="/admin/marketing?tab=insights&sub=seo" replace />} />
         </Route>
 
         <Route

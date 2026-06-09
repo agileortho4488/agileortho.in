@@ -1,5 +1,3 @@
-/* eslint-disable react-hooks/set-state-in-effect */
-
 import { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
 import {

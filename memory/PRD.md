@@ -1,6 +1,37 @@
 # Agile Healthcare - B2B Medical Device Platform PRD
 
 
+## Recent Changes (Feb 2026 — Admin Navigation Consolidated: 14 tabs → 3)
+**User feedback**: too many sidebar tabs, wanted minimal/automated. Revamped the admin shell so all functionality is still accessible but the surface area shrinks dramatically.
+
+**New sidebar (3 items + logout)**:
+1. **Overview** — `/admin` — quick dashboard (unchanged).
+2. **Products** — `/admin/products` — hub with 4 inner tabs:
+   - Catalog (was `/admin/products`)
+   - CSV Import (was `/admin/imports`)
+   - Brochures (was `/admin/brochures`)
+   - Review Queue (was `/admin/review`)
+3. **Marketing & Leads** — `/admin/marketing` — hub with 5 outer + nested inner tabs:
+   - Pipeline (was `/admin/pipeline`)
+   - Leads (was `/admin/leads`)
+   - Campaigns (was `/admin/outbound`) — labelled "Automated daily outbound — runs on cron, zero manual work"
+   - AI & WhatsApp — inner pill row: AI Handler / Conversations / Funnel rules
+   - Insights — inner pill row: SEO (GSC) / Analytics / Market Intel / Knowledge Graph
+
+**Files added/modified**:
+- `pages/AdminProductsHub.jsx` (new) — tab container; sub-tab state persisted in `?tab=` URL param.
+- `pages/AdminMarketingHub.jsx` (new) — tab + inner-pill container; state in `?tab=&sub=` URL params.
+- `App.js` rewritten — only 3 active sidebar routes + 12 legacy redirects (`/admin/leads`, `/admin/outbound`, `/admin/ai`, `/admin/whatsapp`, `/admin/seo-insights`, etc. → new hub URLs with right tab). Old bookmarks keep working.
+- `components/layout/AdminLayout.jsx` — sidebar items pruned from 15 to 3.
+
+**Implementation note**: zero refactor of underlying pages — they're imported into the hub containers as-is. All existing data-testids, API calls, and behaviour preserved.
+
+**Verified end-to-end**: screenshot confirms `/admin/marketing` defaults to Pipeline (117 leads across 6 stages rendering correctly). Legacy redirect `/admin/leads` → `/admin/marketing?tab=leads` working. Sidebar clean.
+
+**Side fix**: removed stale `eslint-disable react-hooks/set-state-in-effect` directive from `AdminAIHandler.jsx` that broke CRA dev compilation (the rule doesn't exist in CRA's ESLint config).
+
+
+
 ## Recent Changes (Feb 2026 — AI Handover Fix: Auto-Pause When Live Agent Active)
 **Root cause**: AI handler had a `status == "human"` bypass check but **nothing ever set it** — when an Interakt agent replied from their dashboard, our backend had zero detection, so the AI kept replying alongside the agent (race condition the user complained about).
 
