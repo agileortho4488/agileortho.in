@@ -31,6 +31,7 @@ from routes.intelligence import router as intelligence_router
 from routes.outbound import router as outbound_router
 from routes.brochures import router as brochures_router
 from routes.seo_insights import router as seo_insights_router
+from routes.review_auto_publish import router as review_auto_publish_router
 
 app = FastAPI(title="Agile Ortho API")
 
@@ -65,6 +66,7 @@ app.include_router(intelligence_router)
 app.include_router(outbound_router)
 app.include_router(brochures_router)
 app.include_router(seo_insights_router)
+app.include_router(review_auto_publish_router)
 
 
 @app.on_event("startup")
@@ -170,6 +172,15 @@ async def startup():
     # Run initial learning pass immediately
     asyncio.create_task(learn_from_all_conversations())
     print("Self-learning engine started")
+
+    # Auto-publish reviewer — high-confidence catalog enrichments
+    try:
+        from services.auto_publish_reviewer import ensure_indexes as ap_idx, start_scheduler as ap_start
+        await ap_idx()
+        ap_start()
+        print("Auto-publish reviewer started (default every 6h)")
+    except Exception as e:
+        print(f"Auto-publish reviewer init failed (non-critical): {e}")
 
     # Index for automation collections
     from db import db as mongo_db

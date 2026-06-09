@@ -1097,6 +1097,7 @@ export default function AdminReview() {
       </div>
 
       <StatsBar stats={stats} />
+      <AutoPublishPanel />
 
       {viewMode === "products" ? (
         <>
@@ -1223,6 +1224,151 @@ export default function AdminReview() {
         onApprove={handleApprove}
         onReject={handleReject}
       />
+    </div>
+  );
+}
+
+
+// ── Auto-Publish Panel ─────────────────────────────────────────────────────
+function AutoPublishPanel() {
+  const [cfg, setCfg] = useState(null);
+  const [preview, setPreview] = useState(null);
+  const [running, setRunning] = useState(false);
+  const [logOpen, setLogOpen] = useState(false);
+  const [log, setLog] = useState([]);
+
+  const reload = useCallback(() => {
+    fetch(`${API}/api/admin/review/auto-publish-config`, { headers: getHeaders() })
+      .then((r) => r.json()).then(setCfg).catch(() => {});
+    fetch(`${API}/api/admin/review/auto-publish-preview`, { headers: getHeaders() })
+      .then((r) => r.json()).then(setPreview).catch(() => {});
+  }, []);
+  useEffect(() => { reload(); }, [reload]);
+
+  const updateCfg = async (patch) => {
+    const next = { ...(cfg || {}), ...patch };
+    setCfg(next);
+    await fetch(`${API}/api/admin/review/auto-publish-config`, {
+      method: "PUT", headers: getHeaders(), body: JSON.stringify(patch),
+    });
+    reload();
+  };
+  const runNow = async () => {
+    setRunning(true);
+    try {
+      const r = await fetch(`${API}/api/admin/review/auto-publish-run`, {
+        method: "POST", headers: getHeaders(), body: JSON.stringify({ dry_run: false }),
+      }).then((r) => r.json());
+      toast.success(`Published ${r.published_count} products (still in review: ${r.still_in_review})`);
+      reload();
+    } catch { toast.error("Run failed"); }
+    finally { setRunning(false); }
+  };
+  const loadLog = async () => {
+    const r = await fetch(`${API}/api/admin/review/auto-publish-log?limit=30`, { headers: getHeaders() }).then((r) => r.json());
+    setLog(r.items || []);
+    setLogOpen(true);
+  };
+
+  if (!cfg) return null;
+
+  return (
+    <div className="bg-gradient-to-r from-violet-50 to-sky-50 border border-violet-200 rounded-lg p-4 mb-4" data-testid="auto-publish-panel">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 bg-white rounded-full flex items-center justify-center border border-violet-200">
+            <Zap size={18} className="text-violet-600" />
+          </div>
+          <div>
+            <p className="text-sm font-semibold text-slate-900">Auto-publish (high confidence)</p>
+            <p className="text-xs text-slate-500">
+              {cfg.enabled ? "Active" : "Paused"} · runs every {cfg.interval_hours}h ·
+              ≥{Math.round(cfg.min_semantic_confidence * 100)}% semantic ·
+              mapping ∈ {(cfg.allowed_mapping_confidence || []).join(", ")} ·
+              <span className="font-medium text-violet-700"> {preview?.total_eligible ?? "—"} eligible now</span>
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <label className="text-xs text-slate-600 inline-flex items-center gap-1">
+            min %
+            <select
+              value={Math.round(cfg.min_semantic_confidence * 100)}
+              onChange={(e) => updateCfg({ min_semantic_confidence: Number(e.target.value) / 100 })}
+              className="text-xs border border-slate-300 rounded px-1.5 py-1 bg-white"
+              data-testid="auto-publish-threshold"
+            >
+              {[80, 85, 90, 95, 99].map((v) => <option key={v} value={v}>{v}%</option>)}
+            </select>
+          </label>
+          <button
+            onClick={() => updateCfg({ enabled: !cfg.enabled })}
+            className={`text-xs font-medium px-3 py-1.5 rounded border ${
+              cfg.enabled
+                ? "bg-white text-slate-700 border-slate-300 hover:border-slate-400"
+                : "bg-emerald-600 text-white border-emerald-700 hover:bg-emerald-700"
+            }`}
+            data-testid="auto-publish-toggle"
+          >
+            {cfg.enabled ? "Pause" : "Enable"}
+          </button>
+          <button
+            onClick={loadLog}
+            className="text-xs font-medium text-slate-600 hover:text-slate-900 px-3 py-1.5"
+            data-testid="auto-publish-log-btn"
+          >
+            History
+          </button>
+          <button
+            onClick={runNow}
+            disabled={running || !cfg.enabled}
+            className="bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-xs font-bold px-4 py-1.5 rounded inline-flex items-center gap-1.5"
+            data-testid="auto-publish-run-btn"
+          >
+            {running ? <Loader2 size={12} className="animate-spin" /> : <Zap size={12} />}
+            Run now
+          </button>
+        </div>
+      </div>
+
+      {logOpen && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-6" onClick={() => setLogOpen(false)}>
+          <div className="bg-white rounded-xl max-w-3xl w-full max-h-[80vh] overflow-y-auto shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="sticky top-0 bg-white border-b px-6 py-4 flex items-center justify-between">
+              <h3 className="font-semibold text-slate-900">Auto-publish history (last 30)</h3>
+              <button onClick={() => setLogOpen(false)} className="text-slate-400">✕</button>
+            </div>
+            {log.length === 0 ? (
+              <p className="p-6 text-sm text-slate-400 text-center">No auto-publish events yet.</p>
+            ) : (
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 sticky top-[60px]">
+                  <tr className="text-slate-600">
+                    <th className="text-left px-4 py-2 font-medium">Slug</th>
+                    <th className="text-left px-4 py-2 font-medium">Division</th>
+                    <th className="text-right px-4 py-2 font-medium">Sem</th>
+                    <th className="text-left px-4 py-2 font-medium">Map</th>
+                    <th className="text-left px-4 py-2 font-medium">When</th>
+                    <th className="text-left px-4 py-2 font-medium">By</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {log.map((r, i) => (
+                    <tr key={i} className="border-t">
+                      <td className="px-4 py-1.5 font-mono text-slate-800">{r.slug}</td>
+                      <td className="px-4 py-1.5 text-slate-600">{r.division_canonical || "—"}</td>
+                      <td className="px-4 py-1.5 text-right text-slate-700">{r.semantic_confidence}</td>
+                      <td className="px-4 py-1.5 text-slate-600">{r.mapping_confidence}</td>
+                      <td className="px-4 py-1.5 text-slate-500">{(r.ran_at || "").slice(0, 16)}</td>
+                      <td className="px-4 py-1.5 text-slate-500">{r.triggered_by}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
