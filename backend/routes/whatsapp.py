@@ -647,6 +647,11 @@ async def whatsapp_webhook(request: Request):
     data = payload.get("data", {})
 
     print(f"[WEBHOOK] Received: type={event_type}, phone={data.get('customer', {}).get('channel_phone_number', '')}")
+    # Persist truncated raw payload for forensic debugging of agent-reply detection.
+    try:
+        raw_blob = raw_body.decode("utf-8", errors="replace")[:5000]
+    except Exception:
+        raw_blob = ""
     await wa_webhook_logs_col.insert_one({
         "event_type": event_type,
         "timestamp": payload.get("timestamp", datetime.now(timezone.utc).isoformat()),
@@ -656,8 +661,10 @@ async def whatsapp_webhook(request: Request):
         "data_summary": {
             "phone": data.get("customer", {}).get("channel_phone_number", ""),
             "message_id": data.get("message", {}).get("id", ""),
+            "callback_data": data.get("message", {}).get("callback_data", ""),
         },
         "raw_keys": list(payload.keys()),
+        "raw_body_snippet": raw_blob,
     })
 
     if event_type == "message_received":
@@ -717,22 +724,39 @@ async def whatsapp_webhook(request: Request):
             except Exception as _e:
                 print(f"[OUTBOUND_HOOK] non-fatal: {_e}")
 
+            # ── AI HANDOVER GUARD ──────────────────────────────────────────────
+            # Skip the AI handler when a human agent is actively engaged on
+            # this conversation. Triggers:
+            #   1. conv.status == "human" (legacy)
+            #   2. conv.human_takeover_until > now (auto-detected via agent
+            #      reply heuristic OR manually set via admin endpoint)
             conv = await wa_conversations_col.find_one({"phone": phone})
-            if conv and conv.get("status") == "human":
+            now_iso = datetime.now(timezone.utc).isoformat()
+            ai_paused = False
+            if conv:
+                if conv.get("status") == "human":
+                    ai_paused = True
+                until = conv.get("human_takeover_until") or ""
+                if until and until > now_iso:
+                    ai_paused = True
+
+            if ai_paused:
                 incoming_msg = {
                     "role": "customer",
                     "content": message_text,
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "timestamp": now_iso,
                     "channel": "whatsapp",
                 }
                 await wa_conversations_col.update_one(
                     {"phone": phone},
                     {
-                        "$push": {"messages": incoming_msg},
-                        "$set": {"updated_at": datetime.now(timezone.utc).isoformat()},
+                        "$push": {"messages": {"$each": [incoming_msg], "$slice": -200}},
+                        "$set": {"updated_at": now_iso, "ai_paused_last_seen": now_iso},
                         "$inc": {"unread": 1},
-                    }
+                    },
+                    upsert=True,
                 )
+                print(f"[AI_HANDOVER] Skipping AI for {phone} — human agent active")
             else:
                 asyncio.create_task(handle_wa_incoming(phone, message_text, customer_name))
 
@@ -774,6 +798,52 @@ async def whatsapp_webhook(request: Request):
                 {"$set": update_fields},
                 upsert=True,
             )
+
+        # ── AGENT REPLY AUTO-DETECTION ─────────────────────────────────────
+        # When the Interakt agent dashboard sends a message manually, Interakt
+        # still emits message_api_sent (the API is what posts it). We
+        # distinguish our automated sends from agent sends by callback_data:
+        # every send from this backend sets a known-prefix callback_data.
+        # If callback_data is empty or unknown, it's an agent reply → pause
+        # the AI for this phone for 6 hours.
+        if event_type == "message_api_sent":
+            phone_sent = data.get("customer", {}).get("channel_phone_number", "")
+            cb = (message.get("callback_data") or message.get("callbackData")
+                  or data.get("callbackData") or "").strip().lower()
+            KNOWN_BOT_CB_PREFIXES = (
+                "wa_bot_", "wa_template", "wa_funnel", "funnel_",
+                "ai_handler", "ai_reply", "template_", "admin_test_",
+                "wa_outbound", "outbound_",
+            )
+            is_bot_send = cb and any(cb.startswith(p) for p in KNOWN_BOT_CB_PREFIXES)
+            if phone_sent and not is_bot_send:
+                from datetime import timedelta
+                pause_until = (datetime.now(timezone.utc) + timedelta(hours=6)).isoformat()
+                agent_text = message.get("message", "") or message.get("body", "")
+                now_iso = datetime.now(timezone.utc).isoformat()
+                agent_msg = {
+                    "role": "agent",
+                    "content": agent_text or "[agent sent message]",
+                    "timestamp": now_iso,
+                    "channel": "whatsapp",
+                    "source": "interakt_agent_dashboard",
+                    "callback_data": cb,
+                }
+                await wa_conversations_col.update_one(
+                    {"phone": phone_sent},
+                    {
+                        "$set": {
+                            "human_takeover_until": pause_until,
+                            "human_takeover_reason": "agent_reply_detected",
+                            "human_takeover_started_at": now_iso,
+                            "updated_at": now_iso,
+                        },
+                        "$push": {"messages": {"$each": [agent_msg], "$slice": -200}},
+                    },
+                    upsert=True,
+                )
+                print(f"[AI_HANDOVER] Auto-paused {phone_sent} until {pause_until} "
+                      f"(cb='{cb}', agent_msg='{(agent_text or '')[:60]}')")
 
     elif event_type in ("message_campaign_sent", "message_campaign_delivered",
                         "message_campaign_read", "message_campaign_failed"):
@@ -1476,3 +1546,110 @@ async def test_interactive(request: Request, _=Depends(admin_required)):
             "(session window closed). Ask them to send any message first, then retry."
         )
     return r
+
+
+# ============================================================================
+# AI Handover — manual control over when the AI handler is paused for a phone
+# ============================================================================
+@router.get("/api/admin/whatsapp/handovers")
+async def list_handovers(_=Depends(admin_required)):
+    """List all conversations currently in human-takeover mode."""
+    now_iso = datetime.now(timezone.utc).isoformat()
+    cursor = wa_conversations_col.find(
+        {
+            "$or": [
+                {"status": "human"},
+                {"human_takeover_until": {"$gt": now_iso}},
+            ]
+        },
+        {"_id": 0, "phone": 1, "customer_name": 1, "status": 1,
+         "human_takeover_until": 1, "human_takeover_reason": 1,
+         "human_takeover_started_at": 1, "updated_at": 1, "unread": 1},
+    ).sort("updated_at", -1).limit(200)
+
+    items = []
+    async for c in cursor:
+        until = c.get("human_takeover_until", "")
+        items.append({
+            "phone": c.get("phone", ""),
+            "customer_name": c.get("customer_name", ""),
+            "status": c.get("status", ""),
+            "human_takeover_until": until,
+            "human_takeover_reason": c.get("human_takeover_reason", ""),
+            "human_takeover_started_at": c.get("human_takeover_started_at", ""),
+            "expires_in_minutes": _minutes_until(until),
+            "unread": c.get("unread", 0),
+            "updated_at": c.get("updated_at", ""),
+        })
+    return {"count": len(items), "items": items}
+
+
+def _minutes_until(iso_ts: str) -> int:
+    if not iso_ts:
+        return 0
+    try:
+        dt = datetime.fromisoformat(iso_ts.replace("Z", "+00:00"))
+        delta = (dt - datetime.now(timezone.utc)).total_seconds() / 60
+        return max(0, int(delta))
+    except Exception:
+        return 0
+
+
+@router.post("/api/admin/whatsapp/handover")
+async def control_handover(payload: dict, _=Depends(admin_required)):
+    """
+    Manually pause / resume the AI handler for a phone.
+
+    Body:
+      { "phone": "919876543210", "action": "pause" | "resume", "hours": 6 }
+    """
+    from datetime import timedelta
+    phone = (payload or {}).get("phone", "").strip()
+    action = (payload or {}).get("action", "").strip().lower()
+    hours = float((payload or {}).get("hours", 6) or 6)
+    if not phone or action not in ("pause", "resume"):
+        raise HTTPException(400, "phone and action ('pause'|'resume') are required")
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    if action == "pause":
+        until = (datetime.now(timezone.utc) + timedelta(hours=hours)).isoformat()
+        await wa_conversations_col.update_one(
+            {"phone": phone},
+            {"$set": {
+                "human_takeover_until": until,
+                "human_takeover_reason": "admin_manual_pause",
+                "human_takeover_started_at": now_iso,
+                "updated_at": now_iso,
+            }},
+            upsert=True,
+        )
+        return {"ok": True, "phone": phone, "human_takeover_until": until,
+                "hours": hours}
+    else:
+        await wa_conversations_col.update_one(
+            {"phone": phone},
+            {"$set": {
+                "human_takeover_until": "",
+                "human_takeover_reason": "admin_manual_resume",
+                "human_takeover_started_at": "",
+                "status": "",
+                "updated_at": now_iso,
+            }},
+        )
+        return {"ok": True, "phone": phone, "resumed": True}
+
+
+@router.post("/api/admin/whatsapp/handover/release-all")
+async def release_all_handovers(_=Depends(admin_required)):
+    """Emergency: release every active handover (resume AI for everyone)."""
+    now_iso = datetime.now(timezone.utc).isoformat()
+    res = await wa_conversations_col.update_many(
+        {"$or": [{"status": "human"},
+                 {"human_takeover_until": {"$gt": now_iso}}]},
+        {"$set": {"human_takeover_until": "",
+                  "status": "",
+                  "human_takeover_reason": "admin_release_all",
+                  "updated_at": now_iso}},
+    )
+    return {"ok": True, "released": res.modified_count}
+

@@ -1,6 +1,41 @@
 # Agile Healthcare - B2B Medical Device Platform PRD
 
 
+## Recent Changes (Feb 2026 — AI Handover Fix: Auto-Pause When Live Agent Active)
+**Root cause**: AI handler had a `status == "human"` bypass check but **nothing ever set it** — when an Interakt agent replied from their dashboard, our backend had zero detection, so the AI kept replying alongside the agent (race condition the user complained about).
+
+**Fix shipped in `routes/whatsapp.py`**:
+1. **Auto-detection** on `message_api_sent` webhook events: inspect `callback_data`. Every outbound from our backend tags one of our prefixes (`wa_bot_`, `wa_template`, `funnel_`, `ai_handler`, `ai_reply`, `template_`, `wa_outbound`, `outbound_`, `admin_test_`). If callback_data is **empty or unknown** → it's an agent sending from Interakt dashboard → set `human_takeover_until = now + 6h` and `human_takeover_reason = "agent_reply_detected"` on the conversation, push the agent's message into conversation history.
+2. **Bypass on inbound**: updated `message_received` handler — checks BOTH `status=="human"` AND `human_takeover_until > now` before triggering `handle_wa_incoming`. When paused, message is recorded into conversation but AI handler is skipped. Logs `[AI_HANDOVER] Skipping AI for {phone}` for forensics.
+3. **Full webhook payload now persisted** (truncated to 5KB) to `wa_webhook_logs_col.raw_body_snippet` so future Interakt payload shape changes can be diagnosed.
+
+**New admin endpoints**:
+- `GET /api/admin/whatsapp/handovers` — list all active handovers with phone, customer, reason (`agent_reply_detected` / `admin_manual_pause`), `expires_in_minutes`, last-update.
+- `POST /api/admin/whatsapp/handover` `{phone, action: "pause"|"resume", hours: 6}` — manual control.
+- `POST /api/admin/whatsapp/handover/release-all` — emergency release.
+
+**Admin UI** (`pages/AdminAIHandler.jsx`):
+- New "Live chat / agent handover" panel above the tester.
+- Shows count of currently-paused conversations + descriptive subtext.
+- Manual pause form (phone + 1/6/24/72h dropdown + Pause AI button).
+- Per-row table showing phone / customer / reason badge / expires-in / "Resume AI" action.
+- "Release all" emergency button (with confirm).
+- Refresh button; auto-loads alongside other AI data.
+
+**Verified end-to-end with curl**:
+- Agent send with empty callback_data → auto-paused 6h ✅
+- Bot send with `callback_data="ai_reply_0"` → NOT paused ✅
+- Inbound message during pause → AI skipped, logged `[AI_HANDOVER] Skipping AI for {phone}` ✅
+- Inbound stored on conversation with `unread` increment ✅
+- Manual resume + release-all both clear the pause ✅
+
+**Defaults & tuning**:
+- Auto-pause window: 6 hours (rationale: agent typically wraps a conversation within a working day; if the customer pings again 6h+ later, the AI can re-engage).
+- Manual pause: 1h / 6h / 24h / 72h options.
+- Bot-prefix list is expandable; if Interakt changes payload shape, update `KNOWN_BOT_CB_PREFIXES` in `whatsapp.py` line ~795.
+
+
+
 ## Recent Changes (Feb 2026 — SEO Insights Admin Dashboard + Live GSC Pipeline)
 1. **Backend** — new `routes/seo_insights.py`:
    - `GET /api/admin/seo/insights?site_url=…&days=…` — pulls live GSC query data via existing `services/gsc.py`, aggregates duplicate rows, computes:

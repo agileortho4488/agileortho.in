@@ -1,8 +1,10 @@
+/* eslint-disable react-hooks/set-state-in-effect */
+
 import { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
 import {
   Brain, RefreshCw, Play, CheckCircle2, AlertTriangle, Edit3,
-  MessageSquare, TrendingUp, FileText, Save,
+  MessageSquare, TrendingUp, FileText, Save, UserCheck, Pause, PlayCircle,
 } from "lucide-react";
 import api from "../lib/api";
 
@@ -28,6 +30,36 @@ export default function AdminAIHandler() {
   const [testResult, setTestResult] = useState(null);
   const [config, setConfig] = useState(null);
   const [configOpen, setConfigOpen] = useState(false);
+  const [handovers, setHandovers] = useState([]);
+
+  const loadHandovers = useCallback(() => {
+    api.get("/api/admin/whatsapp/handovers")
+      .then((r) => setHandovers(r.data.items || []))
+      .catch(() => { /* silent */ });
+  }, []);
+
+  const pauseAi = async (phone, hours = 6) => {
+    try {
+      await api.post("/api/admin/whatsapp/handover", { phone, action: "pause", hours });
+      toast.success(`AI paused for ${phone} (${hours}h)`);
+      loadHandovers();
+    } catch { toast.error("Pause failed"); }
+  };
+  const resumeAi = async (phone) => {
+    try {
+      await api.post("/api/admin/whatsapp/handover", { phone, action: "resume" });
+      toast.success(`AI resumed for ${phone}`);
+      loadHandovers();
+    } catch { toast.error("Resume failed"); }
+  };
+  const releaseAll = async () => {
+    if (!window.confirm("Release ALL active human-handovers and resume AI for everyone?")) return;
+    try {
+      const r = await api.post("/api/admin/whatsapp/handover/release-all");
+      toast.success(`Released ${r.data.released} handovers`);
+      loadHandovers();
+    } catch { toast.error("Release-all failed"); }
+  };
 
   const load = useCallback(() => {
     setLoading(true);
@@ -101,6 +133,85 @@ export default function AdminAIHandler() {
           ))}
         </div>
       )}
+
+      {/* AI Handover panel — pauses AI when human agent is active */}
+      <div className="bg-white border border-amber-200 rounded-sm p-4" data-testid="ai-handover-panel">
+        <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <UserCheck size={14} className="text-amber-600" /> Live chat / agent handover
+              <span className="text-xs font-normal text-slate-500">
+                — AI auto-pauses for 6h whenever an Interakt agent replies
+              </span>
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {handovers.length === 0
+                ? "No conversations are paused — AI is handling everyone."
+                : `${handovers.length} conversation${handovers.length > 1 ? "s" : ""} currently paused.`}
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <button onClick={loadHandovers} className="px-3 py-1.5 border border-slate-200 rounded-sm text-xs hover:border-slate-300 inline-flex items-center gap-1" data-testid="handover-refresh">
+              <RefreshCw size={12} /> Refresh
+            </button>
+            {handovers.length > 0 && (
+              <button onClick={releaseAll} className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-sm text-xs font-bold inline-flex items-center gap-1" data-testid="handover-release-all">
+                Release all
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Manual pause input */}
+        <ManualPauseInput onPause={pauseAi} />
+
+        {handovers.length > 0 && (
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50 text-slate-600 text-xs uppercase tracking-wide">
+                <tr>
+                  <th className="text-left px-3 py-2 font-medium">Phone</th>
+                  <th className="text-left px-3 py-2 font-medium">Customer</th>
+                  <th className="text-left px-3 py-2 font-medium">Reason</th>
+                  <th className="text-right px-3 py-2 font-medium">Expires in</th>
+                  <th className="text-right px-3 py-2 font-medium">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {handovers.map((h) => (
+                  <tr key={h.phone} className="border-t" data-testid={`handover-row-${h.phone}`}>
+                    <td className="px-3 py-2 font-mono text-slate-800">{h.phone}</td>
+                    <td className="px-3 py-2 text-slate-700">{h.customer_name || "—"}</td>
+                    <td className="px-3 py-2">
+                      <span className={`px-2 py-0.5 text-[10px] font-semibold rounded ${
+                        h.human_takeover_reason === "agent_reply_detected"
+                          ? "bg-emerald-100 text-emerald-700"
+                          : "bg-violet-100 text-violet-700"
+                      }`}>
+                        {h.human_takeover_reason || "—"}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 text-right text-slate-700">
+                      {h.expires_in_minutes >= 60
+                        ? `${Math.floor(h.expires_in_minutes / 60)}h ${h.expires_in_minutes % 60}m`
+                        : `${h.expires_in_minutes}m`}
+                    </td>
+                    <td className="px-3 py-2 text-right">
+                      <button
+                        onClick={() => resumeAi(h.phone)}
+                        className="text-xs text-emerald-700 hover:text-emerald-800 font-medium inline-flex items-center gap-1"
+                        data-testid={`handover-resume-${h.phone}`}
+                      >
+                        <PlayCircle size={12} /> Resume AI
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
 
       {/* Tester */}
       <div className="bg-white border border-slate-200 rounded-sm p-4" data-testid="ai-tester">
@@ -304,5 +415,48 @@ function PromptEditor({ config, onClose, onSaved }) {
         </div>
       </form>
     </div>
+  );
+}
+
+
+function ManualPauseInput({ onPause }) {
+  const [phone, setPhone] = useState("");
+  const [hours, setHours] = useState(6);
+  const submit = (e) => {
+    e.preventDefault();
+    const clean = (phone || "").replace(/[^0-9]/g, "");
+    if (clean.length < 8) return;
+    onPause(clean, Number(hours) || 6);
+    setPhone("");
+  };
+  return (
+    <form onSubmit={submit} className="flex flex-wrap gap-2 items-center" data-testid="manual-pause-form">
+      <input
+        value={phone}
+        onChange={(e) => setPhone(e.target.value)}
+        placeholder="Phone (e.g. 919876543210)"
+        className="flex-1 min-w-[200px] px-3 py-1.5 border border-slate-200 rounded-sm text-sm"
+        data-testid="manual-pause-phone"
+      />
+      <select
+        value={hours}
+        onChange={(e) => setHours(e.target.value)}
+        className="px-2 py-1.5 border border-slate-200 rounded-sm text-sm bg-white"
+        data-testid="manual-pause-hours"
+      >
+        <option value={1}>1 hour</option>
+        <option value={6}>6 hours</option>
+        <option value={24}>24 hours</option>
+        <option value={72}>3 days</option>
+      </select>
+      <button
+        type="submit"
+        disabled={!phone.trim()}
+        className="px-4 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-sm text-xs font-bold inline-flex items-center gap-1 disabled:opacity-50"
+        data-testid="manual-pause-submit"
+      >
+        <Pause size={12} /> Pause AI
+      </button>
+    </form>
   );
 }
