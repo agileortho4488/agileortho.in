@@ -1,6 +1,20 @@
 # Agile Healthcare - B2B Medical Device Platform PRD
 
 
+## Recent Changes (Jun 9, 2026 — Critical fix: false human-takeover silenced the AI mid-chat)
+**Symptom**: After deploy, the conversational AI greeted and asked for the hospital, but when the user replied "Apollo" the bot went silent — conversation dead-ended after one bot reply.
+
+**Root cause**: Interakt's `message_api_sent` webhook returns an **empty `callback_data`** for session text messages. The agent-reply auto-detection in `routes/whatsapp.py` assumed "empty callback_data = a human agent replied" and auto-paused the AI for 6h. So the bot's OWN reply triggered a false takeover, and the user's next message was ignored.
+
+**Fix** (`routes/whatsapp.py`, message_api_sent handler):
+- Primary signal is now the **message_id**: every backend send logs its message_id + callback_data to `wa_message_status_col` at send time. On `message_api_sent`, we look up the message_id BEFORE the status-upsert — if we logged it (has our `callback_data`), it's our bot send → never pause. Only truly unknown message_ids (real agent-dashboard replies) trigger the 6h pause.
+- Callback-prefix check kept as a secondary signal; added `brochure_missing_alert` / `ai_hot_alert` prefixes.
+
+**Verified**: webhook-driven test — bot send with empty echoed cb → NO pause; genuine agent send (unknown id) → correctly pauses. Regression: `tests/test_agent_handover_detection.py` (4/4 pass).
+
+**⚠️ Production note**: requires redeploy. Existing prod conversations falsely paused before the fix stay paused up to 6h — clear via Admin → Marketing & Leads → AI & WhatsApp → "Release all", or wait for expiry.
+
+
 ## Recent Changes (Jun 9, 2026 — WhatsApp: Conversational Lead Qualification (replaces menu dump))
 **Problem reported**: Inbound WhatsApp/Interakt chats got a rigid 13-item catalog menu template as the first reply — the bot never greeted by name, never asked who the person was, and never collected hospital/district/requirement. Leads weren't being qualified.
 

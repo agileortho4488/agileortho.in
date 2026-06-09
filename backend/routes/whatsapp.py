@@ -797,6 +797,11 @@ async def whatsapp_webhook(request: Request):
             "message_api_clicked": "clicked",
         }
         new_status = status_map.get(event_type, event_type)
+        # Capture whether WE originated this message BEFORE the status-upsert
+        # creates a stub. Our own sends always log a `callback_data` to
+        # wa_message_status_col at send time; agent dashboard sends never do.
+        prior_doc = await wa_message_status_col.find_one({"message_id": msg_id}) if msg_id else None
+        our_send = bool(prior_doc and prior_doc.get("callback_data"))
         update_fields = {
             "status": new_status,
             f"{new_status}_at": datetime.now(timezone.utc).isoformat(),
@@ -826,11 +831,15 @@ async def whatsapp_webhook(request: Request):
 
         # ── AGENT REPLY AUTO-DETECTION ─────────────────────────────────────
         # When the Interakt agent dashboard sends a message manually, Interakt
-        # still emits message_api_sent (the API is what posts it). We
-        # distinguish our automated sends from agent sends by callback_data:
-        # every send from this backend sets a known-prefix callback_data.
-        # If callback_data is empty or unknown, it's an agent reply → pause
-        # the AI for this phone for 6 hours.
+        # still emits message_api_sent. We must distinguish OUR automated sends
+        # from agent sends.
+        #   PRIMARY signal: did we log this message_id at send time? Every send
+        #     from this backend records the message_id + callback_data in
+        #     wa_message_status_col, so `our_send` is reliable even when Interakt
+        #     does NOT echo callback_data back in the webhook (which happens for
+        #     session text messages — the old empty-callback heuristic then
+        #     falsely flagged our OWN bot replies as agent replies and paused AI).
+        #   SECONDARY signal: a recognized bot callback_data prefix.
         if event_type == "message_api_sent":
             phone_sent = data.get("customer", {}).get("channel_phone_number", "")
             cb = (message.get("callback_data") or message.get("callbackData")
@@ -838,9 +847,9 @@ async def whatsapp_webhook(request: Request):
             KNOWN_BOT_CB_PREFIXES = (
                 "wa_bot_", "wa_template", "wa_funnel", "funnel_",
                 "ai_handler", "ai_reply", "template_", "admin_test_",
-                "wa_outbound", "outbound_",
+                "wa_outbound", "outbound_", "brochure_missing_alert", "ai_hot_alert",
             )
-            is_bot_send = cb and any(cb.startswith(p) for p in KNOWN_BOT_CB_PREFIXES)
+            is_bot_send = our_send or (cb and any(cb.startswith(p) for p in KNOWN_BOT_CB_PREFIXES))
             if phone_sent and not is_bot_send:
                 from datetime import timedelta
                 pause_until = (datetime.now(timezone.utc) + timedelta(hours=6)).isoformat()
