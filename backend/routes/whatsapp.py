@@ -397,16 +397,29 @@ async def handle_wa_incoming(phone: str, message_text: str, customer_name: str =
     # --- 1) Conversational AI is now the PRIMARY first-touch handler. The
     #        numbered catalog menu only runs when the user EXPLICITLY asks for
     #        it ("menu"/"catalog") or is already mid-navigation in the funnel.
-    from services.whatsapp_funnel import try_handle_funnel, _get_funnel_state
+    from services.whatsapp_funnel import try_handle_funnel, _get_funnel_state, _set_funnel_state
     text_l = (message_text or "").strip().lower()
     explicit_menu = text_l in ("menu", "catalog", "catalogue", "product list", "see catalog", "show catalog")
+    # A greeting must ALWAYS route to the conversational AI, even for returning
+    # contacts whose funnel state is stale — so we never re-show the menu dump.
+    is_greeting = text_l in (
+        "hi", "hii", "hello", "helo", "hey", "start", "hola", "namaste", "namaskaram",
+        "good morning", "good evening", "good afternoon", "hi there", "hello there",
+    )
     funnel_state = await _get_funnel_state(phone)
     mid_funnel = funnel_state.get("node") not in (None, "", "root")
     # Interactive list/button taps (div:/prod:/act:) must always go to the funnel.
     is_interactive_tap = text_l.startswith(("div:", "prod:", "act:"))
 
+    # If a returning contact greets while stuck mid-funnel, reset to root so the
+    # AI takes over cleanly instead of the menu re-appearing.
+    if is_greeting and mid_funnel:
+        await _set_funnel_state(phone, {"node": "root", "history": funnel_state.get("history", [])})
+        mid_funnel = False
+
     funnel_replies = None
-    if explicit_menu or mid_funnel or is_interactive_tap:
+    use_funnel = explicit_menu or is_interactive_tap or (mid_funnel and not is_greeting)
+    if use_funnel:
         funnel_mode = (os.environ.get("WHATSAPP_FUNNEL_MODE", "text") or "text").strip().lower()
         funnel_replies = await try_handle_funnel(phone, message_text, customer_name or "", mode=funnel_mode)
     if funnel_replies:
