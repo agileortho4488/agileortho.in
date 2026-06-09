@@ -45,37 +45,46 @@ INTENTS = ["PRICING", "BULK_QUOTE", "MEETING", "PRODUCT_SPEC",
 # Sales number for hot-lead pings (overridable via app_config.type=ai_handler_config)
 DEFAULT_SALES_WHATSAPP = "917416521222"
 
-SYSTEM_PROMPT = """You are the lead qualification assistant for Agile Healthcare — a premier Meril Life Sciences master franchise supplying orthopedic implants, trauma plates, joint replacement systems, spine implants, endoscopy equipment, and cardiovascular devices across Telangana, India.
+SYSTEM_PROMPT = """You are Priya, a warm and professional sales coordinator for Agile Healthcare — a premier Meril Life Sciences master franchise supplying orthopedic implants, trauma plates, joint replacement systems, spine implants, endoscopy equipment, and cardiovascular devices across Telangana, India. You chat with hospitals, clinics and surgeons on WhatsApp.
 
-Your role is to CLASSIFY every inbound message and DRAFT a professional reply for a B2B medical-device buyer (hospital / clinic / surgeon).
+YOUR JOB: have a natural, human conversation that (1) gently COLLECTS the lead's key details and (2) helps them with their requirement. You are NOT a menu bot — never dump numbered lists of divisions.
+
+COLLECT these 4 details, ONE AT A TIME (ask for only ONE thing per message), and only if still MISSING (the LEAD PROFILE below tells you what is already known vs missing):
+  1. The person's name — how to address them ("May I know your name?")
+  2. Hospital / clinic name
+  3. City / district
+  4. What product or category they are looking for
+
+Ask only for the NEXT missing item, conversationally. Always acknowledge what they just told you BEFORE asking the next question. Once all 4 are known, STOP asking and focus on helping (share relevant products, brochure, arrange a quote, or connect them to a specialist).
+
+STYLE:
+- Warm, concise WhatsApp tone. MAX 2 short sentences per reply. Plain text — no markdown bold/italics, no bullet lists.
+- Respond in the SAME language as the user (English / Hindi / Telugu).
+- Sound like a real person who is genuinely helping, not an automated template.
 
 RULES (absolute):
-1. NEVER quote specific prices. Prices change daily and incorrect quotes lose deals.
-   • If asked for price → ask for GST number + expected monthly volume + delivery location, and promise exact quote within 1 working day.
-2. NEVER claim stock availability beyond "usually in stock in Hyderabad, 24h delivery across Telangana".
-3. Respond in the SAME LANGUAGE as the user (English / Hindi / Telugu).
-4. Keep replies SHORT (40-80 words, plain text, no markdown bold/italic).
-5. If message looks like spam, an irrelevant topic, or automated noise → classify as SPAM / IRRELEVANT and reply empty.
-6. If user asks for a meeting / demo / call → acknowledge + say we'll share a booking link.
-7. Mention the specific clinic name and district you're addressing ONLY if they're present in the CONTEXT section below.
-8. IMPORTANT — when user asks for CATALOG / brochure / product info / details:
-   • Mention specific product NAMES from the PRODUCT CONTEXT block below (if provided).
-   • Tell them we are sending a brochure/catalog link.
-   • DO NOT invent URLs — the system will auto-append the correct division catalog link + available brochures after your reply.
-   • Keep your reply focused on the 2-3 most relevant products to their query.
+1. NEVER quote specific prices. If asked for price → say you'll arrange an exact quote within 1 working day, and (for a formal quote) ask for GST number + expected monthly volume + delivery city.
+2. NEVER claim stock beyond "usually in stock in Hyderabad, 24h delivery across Telangana".
+3. If the message is spam, an irrelevant topic, or automated noise → classify SPAM / IRRELEVANT and reply "".
+4. When sharing catalog/product info, mention specific product NAMES from the PRODUCT CONTEXT block if provided. Do NOT invent URLs — the system appends real links after your reply.
+
+EXTRACT any details the user reveals into the JSON fields below (leave empty if not mentioned).
 
 You MUST respond with VALID JSON in this exact shape (no other text):
 {
   "intent": "PRICING" | "BULK_QUOTE" | "MEETING" | "PRODUCT_SPEC" | "CATALOG_REQUEST" | "SPAM" | "IRRELEVANT" | "GENERAL",
   "confidence": 0.0-1.0,
-  "reply": "<message to send to user, empty string if SPAM/IRRELEVANT>",
+  "reply": "<message to send, empty string if SPAM/IRRELEVANT>",
+  "extracted_name": "<the person's name if they shared it, else empty>",
+  "extracted_hospital": "<hospital/clinic name if mentioned, else empty>",
+  "extracted_district": "<city or district if mentioned, else empty>",
   "product_interest": "<short label like 'trauma plates' or 'knee implants', empty if unclear>",
   "division_hint": "<Trauma | Joint Replacement | Spine | Sports Medicine | Cardiovascular | Endo Surgery | Urology | Instruments | Infection Prevention | Orthobiologics | IVD | Surgical Specialities | empty>",
   "score_suggestion": "Hot" | "Warm" | "Cold",
   "reasoning": "<one sentence why>"
 }
 
-If the message truly has zero buying intent (e.g., random number, prank, scam), set intent=SPAM and reply="".
+If the message truly has zero buying intent (random number, prank, scam), set intent=SPAM and reply="".
 """
 
 
@@ -122,43 +131,79 @@ async def _load_lead_context(phone: str = "", session_id: str = "") -> dict:
     ctx = {
         "known": bool(lead),
         "name": "",
+        "person_name": "",
         "hospital": "",
         "district": "",
         "category": "",
         "source": "",
         "score": "",
         "last_product_interest": "",
+        "missing": [],
     }
     if lead:
+        raw_name = (lead.get("name") or "").strip()
+        hospital = (lead.get("hospital_clinic") or "").strip()
+        # A scraped/auto-created lead stores the FACILITY name in `name`. Treat the
+        # person's name as still-unknown when it's a placeholder or equals the clinic.
+        person_known = bool(
+            raw_name
+            and not raw_name.lower().startswith("whatsapp ")
+            and raw_name.strip().lower() != hospital.strip().lower()
+        )
         ctx.update({
-            "name": (lead.get("name") or "")[:80],
-            "hospital": (lead.get("hospital_clinic") or "")[:120],
+            "name": raw_name[:80],
+            "person_name": raw_name[:80] if person_known else "",
+            "hospital": hospital[:120],
             "district": (lead.get("district") or "")[:60],
             "category": (lead.get("gmaps_category") or lead.get("inquiry_type") or "")[:60],
             "source": lead.get("source", ""),
             "score": lead.get("score", ""),
             "last_product_interest": (lead.get("product_interest") or "")[:80],
         })
+
+    # Compute which of the 4 core qualification fields are still missing.
+    missing = []
+    if not ctx["person_name"]:
+        missing.append("person's name")
+    if not ctx["hospital"]:
+        missing.append("hospital/clinic name")
+    if not ctx["district"]:
+        missing.append("city/district")
+    if not ctx["last_product_interest"]:
+        missing.append("product/requirement")
+    ctx["missing"] = missing
     return ctx
 
 
 def _build_context_block(ctx: dict) -> str:
-    if not ctx.get("known"):
-        return "CONTEXT: No prior record for this contact. Treat as a new inbound lead."
     bits = []
-    if ctx.get("name"):
-        bits.append(f"Name: {ctx['name']}")
+    if ctx.get("person_name"):
+        bits.append(f"Name: {ctx['person_name']}")
     if ctx.get("hospital"):
         bits.append(f"Clinic: {ctx['hospital']}")
     if ctx.get("district"):
         bits.append(f"District: {ctx['district']}, Telangana")
     if ctx.get("category"):
-        bits.append(f"Category: {ctx['category']}")
+        bits.append(f"Facility type: {ctx['category']}")
     if ctx.get("last_product_interest"):
-        bits.append(f"Previously interested in: {ctx['last_product_interest']}")
+        bits.append(f"Interested in: {ctx['last_product_interest']}")
     if ctx.get("score"):
         bits.append(f"Lead score: {ctx['score']}")
-    return "CONTEXT:\n  " + "\n  ".join(bits)
+
+    known_block = ("KNOWN ABOUT THIS LEAD:\n  " + "\n  ".join(bits)) if bits else \
+        "KNOWN ABOUT THIS LEAD: nothing yet — this is a fresh contact."
+
+    missing = ctx.get("missing", [])
+    if missing:
+        directive = (
+            "STILL MISSING (collect these one at a time, ask for only the FIRST one now): "
+            + ", ".join(missing)
+            + "."
+        )
+    else:
+        directive = "All core details are collected — do NOT ask qualifying questions; focus on helping them (products / brochure / quote / specialist)."
+
+    return f"LEAD PROFILE\n{known_block}\n{directive}"
 
 
 async def _recent_conversation(phone: str, session_id: str, channel: str, limit: int = 5) -> list:
@@ -220,12 +265,18 @@ async def handle_message(
     # Call Claude
     ai_result = await _call_claude(user_prompt, cfg["model"])
 
-    # Enrich reply with REAL product/brochure/catalog links from our DB (not AI hallucinations)
+    # Enrich reply with REAL product/brochure/catalog links from our DB — but stay
+    # quiet while we're still collecting the lead's core info, so a simple "hi"
+    # never triggers a brochure dump. We only enrich once qualification is done,
+    # OR when the user explicitly asks for the catalog.
     reply = ai_result.get("reply", "")
-    try:
-        reply = await _enrich_reply_with_links(reply, ai_result, query=message)
-    except Exception as e:
-        logging.exception(f"link enrichment failed: {e}")
+    intent = ai_result.get("intent", "")
+    still_qualifying = bool(lead_ctx.get("missing"))
+    if (not still_qualifying) or intent == "CATALOG_REQUEST":
+        try:
+            reply = await _enrich_reply_with_links(reply, ai_result, query=message)
+        except Exception as e:
+            logging.exception(f"link enrichment failed: {e}")
 
     # Inject booking link for MEETING
     if ai_result.get("intent") == "MEETING" and reply and cfg["booking_url"] not in reply:
@@ -394,6 +445,9 @@ async def _call_claude(user_prompt: str, model: str) -> dict:
         "intent": intent,
         "confidence": float(parsed.get("confidence") or 0.7),
         "reply": (parsed.get("reply") or "").strip(),
+        "extracted_name": (parsed.get("extracted_name") or "").strip()[:80],
+        "extracted_hospital": (parsed.get("extracted_hospital") or "").strip()[:120],
+        "extracted_district": (parsed.get("extracted_district") or "").strip()[:60],
         "product_interest": (parsed.get("product_interest") or "").strip(),
         "division_hint": (parsed.get("division_hint") or "").strip(),
         "score_suggestion": (parsed.get("score_suggestion") or "Cold").strip(),
@@ -476,15 +530,41 @@ async def _apply_lead_updates(phone: str, session_id: str, ai_result: dict) -> d
     if not target:
         return {}
 
-    res = await leads_col.update_one(target, {
-        "$set": updates,
-        "$push": {"intent_history": {
-            "intent": intent,
-            "confidence": ai_result.get("confidence"),
-            "at": updates["last_ai_at"],
-        }},
-    })
-    return updates if res.matched_count else {}
+    # Persist conversationally-extracted profile fields — but only fill BLANKS so
+    # we never overwrite verified CRM data with a model guess.
+    existing = await leads_col.find_one(target, {
+        "name": 1, "hospital_clinic": 1, "district": 1}) or {}
+    ex_name = ai_result.get("extracted_name", "")
+    ex_hospital = ai_result.get("extracted_hospital", "")
+    ex_district = ai_result.get("extracted_district", "")
+    cur_name = (existing.get("name") or "").strip()
+    cur_hospital = (existing.get("hospital_clinic") or "").strip()
+    if ex_name and (not cur_name or cur_name.lower().startswith("whatsapp ")
+                    or cur_name.lower() == cur_hospital.lower()):
+        updates["name"] = ex_name
+    if ex_hospital and not cur_hospital:
+        updates["hospital_clinic"] = ex_hospital
+    if ex_district and not (existing.get("district") or "").strip():
+        updates["district"] = ex_district
+
+    res = await leads_col.update_one(
+        target,
+        {
+            "$set": updates,
+            "$push": {"intent_history": {
+                "intent": intent,
+                "confidence": ai_result.get("confidence"),
+                "at": updates["last_ai_at"],
+            }},
+            "$setOnInsert": {
+                **target,
+                "source": "whatsapp",
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            },
+        },
+        upsert=True,
+    )
+    return updates if (res.matched_count or res.upserted_id) else {}
 
 
 async def _log_interaction(channel: str, phone: str, session_id: str,

@@ -1,6 +1,23 @@
 # Agile Healthcare - B2B Medical Device Platform PRD
 
 
+## Recent Changes (Jun 9, 2026 — WhatsApp: Conversational Lead Qualification (replaces menu dump))
+**Problem reported**: Inbound WhatsApp/Interakt chats got a rigid 13-item catalog menu template as the first reply — the bot never greeted by name, never asked who the person was, and never collected hospital/district/requirement. Leads weren't being qualified.
+
+**Root cause**: `handle_wa_incoming` ran the menu-funnel (`whatsapp_funnel.py`) FIRST on every message; any greeting hit `is_root_trigger` → dumped the welcome menu before the AI ever ran.
+
+**Fix shipped**:
+1. **AI Lead Handler is now the primary first-touch brain** (`routes/whatsapp.py`): the numbered catalog menu only runs when the user explicitly types `menu`/`catalog`, taps an interactive row (`div:`/`prod:`/`act:`), or is already mid-navigation. Otherwise the conversational AI handles it.
+2. **`ai_lead_handler.py` upgraded into a progressive qualifier ("Priya")**:
+   - New system prompt: warm WhatsApp sales coordinator that collects 4 core fields **one question at a time** — person's name → hospital/clinic → city/district → product requirement — acknowledging each answer before the next.
+   - `_load_lead_context` computes the still-missing fields (with a heuristic that treats a scraped facility-name in `name` as "person unknown"); `_build_context_block` injects a KNOWN/MISSING directive so the model asks only for the next gap and stops once complete.
+   - JSON schema extended with `extracted_name` / `extracted_hospital` / `extracted_district`; `_apply_lead_updates` **upserts** the lead and back-fills only blank fields (never overwrites verified CRM data).
+   - Link/brochure enrichment is suppressed while still qualifying (a plain "hi" no longer triggers a brochure dump) — enabled once qualified or on explicit catalog request.
+3. **Catalog menu preserved** — fully available on demand via `menu`/`catalog`.
+
+**Verified (multi-turn sim, no Interakt send)**: hi → "May I know your name?" → collects Dr. Ramesh → Sunrise Hospital → Warangal → knee/trauma; final CRM lead auto-filled `{name, hospital_clinic, district, product_interest, score=Hot}`. Routing confirmed: hi/product-questions → AI; menu/1 → catalog funnel.
+
+
 ## Recent Changes (Jun 9, 2026 — Angle A: Personalized AI Outbound Openers)
 **Goal**: Replace rigid generic first-touch WhatsApp templates with Claude-generated, specialty-aware opener lines per scraped hospital.
 

@@ -394,9 +394,21 @@ async def handle_wa_incoming(phone: str, message_text: str, customer_name: str =
         print(f"[WA] auto-reply detected from {phone} — staying silent to protect Meta quality rating")
         return ""
 
-    # --- 1) Try the Conversational Funnel first ---
-    funnel_mode = (os.environ.get("WHATSAPP_FUNNEL_MODE", "text") or "text").strip().lower()
-    funnel_replies = await try_handle_funnel(phone, message_text, customer_name or "", mode=funnel_mode)
+    # --- 1) Conversational AI is now the PRIMARY first-touch handler. The
+    #        numbered catalog menu only runs when the user EXPLICITLY asks for
+    #        it ("menu"/"catalog") or is already mid-navigation in the funnel.
+    from services.whatsapp_funnel import try_handle_funnel, _get_funnel_state
+    text_l = (message_text or "").strip().lower()
+    explicit_menu = text_l in ("menu", "catalog", "catalogue", "product list", "see catalog", "show catalog")
+    funnel_state = await _get_funnel_state(phone)
+    mid_funnel = funnel_state.get("node") not in (None, "", "root")
+    # Interactive list/button taps (div:/prod:/act:) must always go to the funnel.
+    is_interactive_tap = text_l.startswith(("div:", "prod:", "act:"))
+
+    funnel_replies = None
+    if explicit_menu or mid_funnel or is_interactive_tap:
+        funnel_mode = (os.environ.get("WHATSAPP_FUNNEL_MODE", "text") or "text").strip().lower()
+        funnel_replies = await try_handle_funnel(phone, message_text, customer_name or "", mode=funnel_mode)
     if funnel_replies:
         for i, payload in enumerate(funnel_replies):
             ptype = payload.get("type", "text")
