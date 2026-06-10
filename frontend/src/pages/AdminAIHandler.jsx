@@ -364,6 +364,7 @@ function CorrectionModal({ row, onClose, onSave }) {
 
 function PromptEditor({ config, onClose, onSaved }) {
   const [prompt, setPrompt] = useState(config.system_prompt || config.default_prompt || "");
+  const [knowledge, setKnowledge] = useState(config.knowledge || "");
   const [booking, setBooking] = useState(config.booking_url || "");
   const [sales, setSales] = useState(config.sales_whatsapp || "");
   const [saving, setSaving] = useState(false);
@@ -372,7 +373,7 @@ function PromptEditor({ config, onClose, onSaved }) {
     setSaving(true);
     try {
       await api.put("/api/admin/ai/config", {
-        system_prompt: prompt, booking_url: booking, sales_whatsapp: sales,
+        system_prompt: prompt, knowledge, booking_url: booking, sales_whatsapp: sales,
       });
       toast.success("Saved — AI now uses the new prompt instantly");
       onSaved();
@@ -382,18 +383,43 @@ function PromptEditor({ config, onClose, onSaved }) {
   const resetDefault = () => {
     if (window.confirm("Reset to factory default prompt?")) setPrompt(config.default_prompt);
   };
+  const KNOWLEDGE_PLACEHOLDER = `Add facts the bot must always follow. Examples:
+• Delivery: usually in stock in Hyderabad, 24h delivery across all 33 Telangana districts.
+• Payment: 30-day credit for registered hospitals; advance for new clients.
+• Minimum order: ₹X for free delivery.
+• Why Meril: CDSCO-approved, globally trusted, competitive vs imported brands.
+• Warranty: implants carry manufacturer warranty; replacements within X days.
+• Working hours: Mon–Sat 9am–7pm.
+• Always offer a free product demo for high-value enquiries.`;
   return (
     <div className="fixed inset-0 z-50 flex" data-testid="ai-prompt-editor">
       <div className="flex-1 bg-black/30" onClick={onClose} />
       <form onSubmit={save} className="w-full max-w-2xl bg-white shadow-xl p-5 space-y-3 overflow-y-auto">
-        <h2 className="font-bold text-slate-900 text-lg" style={{ fontFamily: "Chivo" }}>AI System Prompt & Config</h2>
-        <p className="text-xs text-slate-500">Edits apply instantly to every incoming message. You can always reset to default.</p>
+        <h2 className="font-bold text-slate-900 text-lg" style={{ fontFamily: "Chivo" }}>AI Brain — Prompt, Knowledge & Config</h2>
+        <p className="text-xs text-slate-500">Edits apply instantly to every incoming message. You can always reset the prompt to default.</p>
+
+        {/* Business Knowledge — the easy way to keep training the bot */}
+        <div className="bg-emerald-50 border border-emerald-200 rounded-sm p-3">
+          <label className="text-xs uppercase tracking-wide font-bold text-emerald-800 mb-1 flex items-center gap-1">
+            <FileText size={12} /> Business Knowledge / FAQ — train the bot here
+          </label>
+          <p className="text-[11px] text-emerald-700 mb-2">The bot treats this as the source of truth on every reply (delivery, payment, terms, contacts, your pitch). No redeploy needed.</p>
+          <textarea
+            value={knowledge}
+            onChange={(e) => setKnowledge(e.target.value)}
+            rows={9}
+            placeholder={KNOWLEDGE_PLACEHOLDER}
+            className="w-full px-3 py-2 border border-emerald-200 rounded-sm text-xs font-mono bg-white"
+            data-testid="ai-knowledge-textarea"
+          />
+        </div>
+
         <div>
           <div className="flex items-center justify-between mb-1">
-            <label className="text-xs uppercase tracking-wide font-bold text-slate-600">System prompt</label>
+            <label className="text-xs uppercase tracking-wide font-bold text-slate-600">System prompt (advanced)</label>
             <button type="button" onClick={resetDefault} className="text-xs text-indigo-600 hover:underline">Reset to default</button>
           </div>
-          <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={20} className="w-full px-3 py-2 border border-slate-200 rounded-sm text-xs font-mono" data-testid="ai-prompt-textarea" />
+          <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={14} className="w-full px-3 py-2 border border-slate-200 rounded-sm text-xs font-mono" data-testid="ai-prompt-textarea" />
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>

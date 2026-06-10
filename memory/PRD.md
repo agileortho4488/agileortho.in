@@ -1,6 +1,18 @@
 # Agile Healthcare - B2B Medical Device Platform PRD
 
 
+## Recent Changes (Jun 10, 2026 — Bot "training" upgrade: 5 enhancements)
+Implemented all five training improvements (`services/ai_lead_handler.py`, `routes/outbound.py`, `pages/AdminAIHandler.jsx`):
+
+1. **Real-catalog grounding** — before each reply, top real product names for the detected division are injected into the prompt (`_product_context`); strict rule "ONLY mention products in PRODUCT CONTEXT, never invent". Verified: replies now cite real SKUs (Destiknee, FREEDOM knee) instead of made-up names.
+2. **Admin-editable Business Knowledge / FAQ** — new `ai_handler_knowledge` config (GET/PUT `/api/admin/ai/config`) + an emerald "Business Knowledge" box in the AI Handler prompt editor. Injected as source-of-truth on every reply, hot-swappable with no redeploy. Verified: "delivery & payment terms?" → answered verbatim from the box (24h delivery, 30-day credit).
+3. **Smart specialist routing** — `SPECIALIST_CONTACTS` map by division; the matching desk number is injected into the prompt and hot-lead alerts now ping both central sales AND the division specialist (`_fire_sales_alert`).
+4. **Telugu/Hindi handling** — explicit same-language rule; understands Romanized Telugu and answers with real products + quote capture.
+5. **Tighter quote capture** — PRICING/BULK_QUOTE now reassures + collects GST → volume → delivery city one at a time; hot-lead ping also fires on PRICING+Hot. Verified: "price for trauma plates, bulk" → "…exact quote within 1 working day. Could you share your GST number first?"
+
+**Verified (preview)**: multi-scenario sims pass; config endpoint round-trips knowledge; regression suites 10/10. **Requires redeploy for production.** The admin should populate the Business Knowledge box with real delivery/payment/warranty/pitch facts.
+
+
 ## Recent Changes (Jun 10, 2026 — AI reply quality: stop hallucinating + fix division matching)
 **Symptoms (live)**: After the conversational flow started working, the bot (1) claimed the user was "interested in cardiovascular products" when they never said it, and (2) for a "diagnostics portfolio" request it returned Endo-Surgery sutures and then implied we only do orthopedics.
 

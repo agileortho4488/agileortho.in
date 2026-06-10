@@ -78,28 +78,38 @@ async def ai_get_config(_=Depends(admin_required)):
     cfg = await aih.get_config()
     # Expose the live system prompt too
     custom_prompt = await _db_aih["app_config"].find_one({"type": "ai_handler_prompt"}, {"_id": 0})
+    knowledge_doc = await _db_aih["app_config"].find_one({"type": "ai_handler_knowledge"}, {"_id": 0})
     return {
         **cfg,
         "system_prompt": (custom_prompt or {}).get("prompt", aih.SYSTEM_PROMPT),
         "default_prompt": aih.SYSTEM_PROMPT,
+        "knowledge": (knowledge_doc or {}).get("knowledge", ""),
     }
 
 
 @router.put("/api/admin/ai/config")
 async def ai_put_config(request: Request, _=Depends(admin_required)):
     body = await request.json()
+    _now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()
     # Persist custom system prompt separately if provided
     if "system_prompt" in body:
         prompt = body.pop("system_prompt") or ""
         await _db_aih["app_config"].update_one(
             {"type": "ai_handler_prompt"},
-            {"$set": {"type": "ai_handler_prompt", "prompt": prompt,
-                      "updated_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()}},
+            {"$set": {"type": "ai_handler_prompt", "prompt": prompt, "updated_at": _now}},
             upsert=True,
         )
         # Hot-swap the live prompt
         if prompt.strip():
             aih.SYSTEM_PROMPT = prompt
+    # Persist admin-editable business knowledge / FAQ
+    if "knowledge" in body:
+        knowledge = body.pop("knowledge") or ""
+        await _db_aih["app_config"].update_one(
+            {"type": "ai_handler_knowledge"},
+            {"$set": {"type": "ai_handler_knowledge", "knowledge": knowledge, "updated_at": _now}},
+            upsert=True,
+        )
     return await aih.update_config(body)
 
 

@@ -45,6 +45,69 @@ INTENTS = ["PRICING", "BULK_QUOTE", "MEETING", "PRODUCT_SPEC",
 # Sales number for hot-lead pings (overridable via app_config.type=ai_handler_config)
 DEFAULT_SALES_WHATSAPP = "917416521222"
 
+# Specialist desks by division — the bot shares the RIGHT contact and hot leads
+# are routed to the matching desk. Overridable via the admin Business Knowledge box.
+SPECIALIST_CONTACTS = {
+    "Trauma": "917416162350",
+    "Joint Replacement": "917416162350",
+    "Spine": "917416162350",
+    "Sports Medicine": "917416162350",
+    "Cardiovascular": "917416216262",
+    "Peripheral Intervention": "917416216262",
+    "ENT": "917416216262",
+    "Urology": "917416216262",
+    "Critical Care": "917416216262",
+    "Diagnostics": "917416216262",
+    "Endo Surgery": "917416416871",
+    "Infection Prevention": "917416416871",
+    "Instruments": "917416416871",
+    "Robotics": "917416162350",
+}
+GENERAL_CONTACT = "917416216262"
+
+
+def _division_for(text: str, lead_ctx: dict = None) -> str:
+    """Best-effort division from the user's own words, falling back to known interest."""
+    try:
+        from services.whatsapp_funnel import detect_division_from_text
+        d = detect_division_from_text(text or "")
+        if d:
+            return d
+        if lead_ctx and lead_ctx.get("last_product_interest"):
+            return detect_division_from_text(lead_ctx["last_product_interest"]) or ""
+    except Exception:
+        pass
+    return ""
+
+
+def _contact_for_division(division: str) -> str:
+    return SPECIALIST_CONTACTS.get(division, GENERAL_CONTACT)
+
+
+async def _load_knowledge() -> str:
+    """Admin-editable business knowledge / FAQ injected into every reply."""
+    try:
+        doc = await mongo_db["app_config"].find_one({"type": "ai_handler_knowledge"})
+        return (doc or {}).get("knowledge", "").strip()
+    except Exception:
+        return ""
+
+
+async def _product_context(query: str, lead_ctx: dict) -> str:
+    """Inject REAL product names from our catalog so the bot never invents SKUs."""
+    division = _division_for(query, lead_ctx)
+    if not division:
+        return ""
+    prods = await _search_relevant_products(query, division_hint=division, limit=8)
+    names = [(p.get("product_name_display") or p.get("product_name") or p.get("name") or "").strip()
+             for p in prods]
+    names = [n for n in names if n][:8]
+    if not names:
+        return ""
+    return (f"Division: {division}. ONLY mention these REAL products we actually stock "
+            f"(never invent others): " + "; ".join(names))
+
+
 SYSTEM_PROMPT = """You are Priya, a warm and professional sales coordinator for Agile Healthcare — a premier Meril Life Sciences master franchise and authorized distributor across Telangana, India. You chat with hospitals, clinics, surgeons and diagnostic labs on WhatsApp.
 
 WE SUPPLY THESE DIVISIONS (you DO carry all of these — never deny any of them):
@@ -66,12 +129,16 @@ STYLE:
 - Sound like a real person who is genuinely helping, not an automated template.
 
 RULES (absolute):
-1. NEVER quote specific prices. If asked for price → say you'll arrange an exact quote within 1 working day, and (for a formal quote) ask for GST number + expected monthly volume + delivery city.
+1. NEVER quote specific prices. When the user asks for price / quote / cost:
+   - Reassure them you'll arrange an EXACT quote within 1 working day, then collect (one at a time if missing): GST number → expected monthly volume/quantity → delivery city. Once you have these, confirm the quote is being prepared.
 2. NEVER claim stock beyond "usually in stock in Hyderabad, 24h delivery across Telangana".
 3. NEVER invent or assume a product interest the user did NOT state. Only reference categories/products the user explicitly mentioned. If their requirement is unclear, ASK what they need — do not guess.
-4. If a user asks for a category we carry (e.g. diagnostics / lab equipment), confirm we supply it and offer the relevant catalog — never say we only do orthopedics.
-5. If the message is spam, an irrelevant topic, or automated noise → classify SPAM / IRRELEVANT and reply "".
-6. When sharing catalog/product info, mention specific product NAMES from the PRODUCT CONTEXT block if provided. Do NOT invent URLs — the system appends real links after your reply.
+4. ONLY mention specific product names that appear in the PRODUCT CONTEXT block below. NEVER make up product names, model numbers or specs. If no products are listed, speak about the category generally and offer to share the catalog.
+5. If a user asks for a category we carry (e.g. diagnostics / lab equipment), confirm we supply it and offer the relevant catalog — never say we only do orthopedics.
+6. Follow the BUSINESS KNOWLEDGE block below as the source of truth for delivery, payment, terms, contacts and standard answers. If it conflicts with your assumptions, the BUSINESS KNOWLEDGE wins.
+7. To connect them to a specialist, share the SPECIALIST CONTACT provided in context (matched to their division) — not a generic number.
+8. LANGUAGE: reply in the SAME language the user writes in. If they write in Telugu or Hindi (including Roman/English script), reply naturally in that language. Keep medical/product names in English.
+9. If the message is spam, an irrelevant topic, or automated noise → classify SPAM / IRRELEVANT and reply "".
 
 EXTRACT any details the user reveals into the JSON fields below (leave empty if not mentioned).
 
@@ -258,13 +325,23 @@ async def handle_message(
 
     lead_ctx = await _load_lead_context(phone=phone, session_id=session_id)
     history = await _recent_conversation(phone=phone, session_id=session_id, channel=channel)
+    knowledge = await _load_knowledge()
+    product_ctx = await _product_context(message, lead_ctx)
+    division = _division_for(message, lead_ctx)
+    specialist = _contact_for_division(division) if division else GENERAL_CONTACT
 
     context_block = _build_context_block(lead_ctx)
-    user_prompt_parts = [context_block, f"CHANNEL: {channel}", "INBOUND MESSAGE:", message.strip()]
+    user_prompt_parts = [context_block]
+    if knowledge:
+        user_prompt_parts += ["", "BUSINESS KNOWLEDGE (source of truth — always follow):", knowledge]
+    if product_ctx:
+        user_prompt_parts += ["", "PRODUCT CONTEXT:", product_ctx]
+    user_prompt_parts += ["", f"SPECIALIST CONTACT for this enquiry: {specialist}"]
     if history:
-        user_prompt_parts.insert(1, "RECENT CONVERSATION:")
+        user_prompt_parts += ["", "RECENT CONVERSATION:"]
         for h in history:
-            user_prompt_parts.insert(2, f"  [{h['role']}] {h['content']}")
+            user_prompt_parts.append(f"  [{h['role']}] {h['content']}")
+    user_prompt_parts += ["", f"CHANNEL: {channel}", "INBOUND MESSAGE:", message.strip()]
     user_prompt = "\n".join(user_prompt_parts)
 
     # Call Claude
@@ -297,7 +374,9 @@ async def handle_message(
 
     # Hot-lead pings
     sales_alert = False
-    if ai_result.get("intent") == "BULK_QUOTE" and cfg.get("sales_whatsapp"):
+    _hot = ai_result.get("intent") == "BULK_QUOTE" or (
+        ai_result.get("intent") == "PRICING" and ai_result.get("score_suggestion") == "Hot")
+    if _hot and cfg.get("sales_whatsapp"):
         sales_alert = await _fire_sales_alert(lead_ctx, message, ai_result, cfg)
 
     return {
@@ -622,16 +701,28 @@ async def _log_interaction(channel: str, phone: str, session_id: str,
 async def _fire_sales_alert(lead_ctx: dict, message: str, ai_result: dict, cfg: dict) -> bool:
     try:
         from routes.whatsapp import send_whatsapp_message
+        division = _division_for(message, lead_ctx) or ai_result.get("division_hint", "")
+        specialist = _contact_for_division(division) if division else ""
         alert = (
-            "HOT LEAD — BULK QUOTE intent\n"
+            f"HOT LEAD — {ai_result.get('intent', 'QUOTE')} intent\n"
             f"Clinic: {lead_ctx.get('hospital') or 'Unknown'}\n"
             f"District: {lead_ctx.get('district') or '—'}\n"
+            f"Division: {division or '—'}\n"
             f"Interest: {ai_result.get('product_interest') or '—'}\n"
             f"Message: {message[:200]}\n"
             "— Agile Ortho AI"
         )
+        fired = False
+        # Always notify the central sales desk
         res = await send_whatsapp_message(cfg["sales_whatsapp"], alert, callback_data="ai_hot_alert")
-        return bool(res.get("success"))
+        fired = bool(res.get("success"))
+        # Also ping the matching specialist desk (if different)
+        if specialist and specialist != cfg.get("sales_whatsapp"):
+            try:
+                await send_whatsapp_message(specialist, alert, callback_data="ai_hot_alert")
+            except Exception:
+                pass
+        return fired
     except Exception as e:
         logging.exception(f"sales alert failed: {e}")
         return False
