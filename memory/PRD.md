@@ -1,6 +1,26 @@
 # Agile Healthcare - B2B Medical Device Platform PRD
 
 
+## Recent Changes (Jun 10, 2026 — AI reply quality: stop hallucinating + fix division matching)
+**Symptoms (live)**: After the conversational flow started working, the bot (1) claimed the user was "interested in cardiovascular products" when they never said it, and (2) for a "diagnostics portfolio" request it returned Endo-Surgery sutures and then implied we only do orthopedics.
+
+**Root causes**:
+- System prompt only mentioned orthopedics/endoscopy/cardio — it never told the model we carry **Diagnostics (105 SKUs: analyzers, IVD kits), Infection Prevention, Instruments, ENT, Urology, Critical Care, Peripheral Intervention, Robotics** — so the bot denied/mis-handled them.
+- Product enrichment trusted Claude's `division_hint`, which mis-mapped "diagnostics" → Endo Surgery.
+- No rule against inventing a product interest.
+
+**Fixes** (`services/ai_lead_handler.py`):
+1. Prompt now lists **all real divisions** (from `division_canonical`) and forbids denying any; `division_hint` enum aligned to actual divisions.
+2. New absolute rule: **never invent/assume a product interest the user didn't state** — ask instead.
+3. `_enrich_reply_with_links` now derives the division from the **user's own words** via `detect_division_from_text` (deterministic) and prefers it over the model hint.
+4. `_search_relevant_products`: stop-word filter on generic tokens (need/portfolio/catalog…); when a confident division is set but token search is empty, **fall back to that division's top products** (so "diagnostics" → analyzers/reagents, not sutures).
+5. `DIVISION_SLUG_MAP` aligned to real divisions (added diagnostics, critical-care, peripheral-intervention, robotics; removed stale ivd/spine/orthobiologics).
+
+**Verified (preview)**: "diagnostics portfolio" → detects Diagnostics, returns real diagnostic products + `/catalog/diagnostics`; the hi→apollo→district→city sequence no longer invents a cardiovascular interest. Regression suites pass (10/10).
+
+**⚠️ Requires redeploy to reach production.**
+
+
 ## Recent Changes (Jun 9, 2026 — Critical fix: false human-takeover silenced the AI mid-chat)
 **Symptom**: After deploy, the conversational AI greeted and asked for the hospital, but when the user replied "Apollo" the bot went silent — conversation dead-ended after one bot reply.
 

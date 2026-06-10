@@ -45,13 +45,16 @@ INTENTS = ["PRICING", "BULK_QUOTE", "MEETING", "PRODUCT_SPEC",
 # Sales number for hot-lead pings (overridable via app_config.type=ai_handler_config)
 DEFAULT_SALES_WHATSAPP = "917416521222"
 
-SYSTEM_PROMPT = """You are Priya, a warm and professional sales coordinator for Agile Healthcare — a premier Meril Life Sciences master franchise supplying orthopedic implants, trauma plates, joint replacement systems, spine implants, endoscopy equipment, and cardiovascular devices across Telangana, India. You chat with hospitals, clinics and surgeons on WhatsApp.
+SYSTEM_PROMPT = """You are Priya, a warm and professional sales coordinator for Agile Healthcare — a premier Meril Life Sciences master franchise and authorized distributor across Telangana, India. You chat with hospitals, clinics, surgeons and diagnostic labs on WhatsApp.
+
+WE SUPPLY THESE DIVISIONS (you DO carry all of these — never deny any of them):
+Trauma · Joint Replacement · Sports Medicine · Endo Surgery · Cardiovascular · Peripheral Intervention · ENT · Urology · Critical Care · Diagnostics (lab analyzers, IVD test kits, hematology/biochemistry/coagulation/ELISA/CLIA) · Infection Prevention · Surgical Instruments · Robotics.
 
 YOUR JOB: have a natural, human conversation that (1) gently COLLECTS the lead's key details and (2) helps them with their requirement. You are NOT a menu bot — never dump numbered lists of divisions.
 
 COLLECT these 4 details, ONE AT A TIME (ask for only ONE thing per message), and only if still MISSING (the LEAD PROFILE below tells you what is already known vs missing):
   1. The person's name — how to address them ("May I know your name?")
-  2. Hospital / clinic name
+  2. Hospital / clinic / lab name
   3. City / district
   4. What product or category they are looking for
 
@@ -65,8 +68,10 @@ STYLE:
 RULES (absolute):
 1. NEVER quote specific prices. If asked for price → say you'll arrange an exact quote within 1 working day, and (for a formal quote) ask for GST number + expected monthly volume + delivery city.
 2. NEVER claim stock beyond "usually in stock in Hyderabad, 24h delivery across Telangana".
-3. If the message is spam, an irrelevant topic, or automated noise → classify SPAM / IRRELEVANT and reply "".
-4. When sharing catalog/product info, mention specific product NAMES from the PRODUCT CONTEXT block if provided. Do NOT invent URLs — the system appends real links after your reply.
+3. NEVER invent or assume a product interest the user did NOT state. Only reference categories/products the user explicitly mentioned. If their requirement is unclear, ASK what they need — do not guess.
+4. If a user asks for a category we carry (e.g. diagnostics / lab equipment), confirm we supply it and offer the relevant catalog — never say we only do orthopedics.
+5. If the message is spam, an irrelevant topic, or automated noise → classify SPAM / IRRELEVANT and reply "".
+6. When sharing catalog/product info, mention specific product NAMES from the PRODUCT CONTEXT block if provided. Do NOT invent URLs — the system appends real links after your reply.
 
 EXTRACT any details the user reveals into the JSON fields below (leave empty if not mentioned).
 
@@ -76,10 +81,10 @@ You MUST respond with VALID JSON in this exact shape (no other text):
   "confidence": 0.0-1.0,
   "reply": "<message to send, empty string if SPAM/IRRELEVANT>",
   "extracted_name": "<the person's name if they shared it, else empty>",
-  "extracted_hospital": "<hospital/clinic name if mentioned, else empty>",
+  "extracted_hospital": "<hospital/clinic/lab name if mentioned, else empty>",
   "extracted_district": "<city or district if mentioned, else empty>",
-  "product_interest": "<short label like 'trauma plates' or 'knee implants', empty if unclear>",
-  "division_hint": "<Trauma | Joint Replacement | Spine | Sports Medicine | Cardiovascular | Endo Surgery | Urology | Instruments | Infection Prevention | Orthobiologics | IVD | Surgical Specialities | empty>",
+  "product_interest": "<short label of what the user ACTUALLY asked for, empty if they haven't stated one yet>",
+  "division_hint": "<Trauma | Joint Replacement | Sports Medicine | Endo Surgery | Cardiovascular | Peripheral Intervention | ENT | Urology | Critical Care | Diagnostics | Infection Prevention | Instruments | Robotics | empty>",
   "score_suggestion": "Hot" | "Warm" | "Cold",
   "reasoning": "<one sentence why>"
 }
@@ -313,17 +318,17 @@ async def handle_message(
 DIVISION_SLUG_MAP = {
     "trauma": "trauma",
     "joint replacement": "joint-replacement",
-    "spine": "spine",
     "sports medicine": "sports-medicine",
-    "cardiovascular": "cardiovascular",
     "endo surgery": "endo-surgery",
-    "urology": "urology",
-    "instruments": "instruments",
-    "infection prevention": "infection-prevention",
-    "orthobiologics": "orthobiologics",
-    "ivd": "ivd",
-    "surgical specialities": "surgical-specialities",
+    "cardiovascular": "cardiovascular",
+    "peripheral intervention": "peripheral-intervention",
     "ent": "ent",
+    "urology": "urology",
+    "critical care": "critical-care",
+    "diagnostics": "diagnostics",
+    "infection prevention": "infection-prevention",
+    "instruments": "instruments",
+    "robotics": "robotics",
 }
 
 PUBLIC_SITE_BASE = os.environ.get("PUBLIC_SITE_BASE", "https://www.agileortho.in")
@@ -335,25 +340,38 @@ async def _search_relevant_products(query: str, division_hint: str = "", limit: 
     if not query and not division_hint:
         return []
     catalog_col = mongo_db["catalog_products"]
+    proj = {"_id": 0, "name": 1, "product_name": 1, "product_name_display": 1,
+            "slug": 1, "division_canonical": 1, "brochure_url": 1}
     filt = {"status": {"$ne": "draft"}}
     if division_hint:
         filt["division_canonical"] = {"$regex": f"^{re.escape(division_hint)}$", "$options": "i"}
 
-    # Prefer those with brochures first
+    # Token search on name/description (skip generic words that match everything)
+    _STOP = {"need", "want", "send", "share", "portfolio", "catalog", "catalogue",
+             "products", "product", "list", "details", "info", "please", "looking",
+             "the", "for", "and", "your", "our", "with"}
     or_terms = []
     if query:
-        for tok in [t for t in re.split(r"\W+", query.lower()) if len(t) > 2][:6]:
+        for tok in [t for t in re.split(r"\W+", query.lower())
+                    if len(t) > 2 and t not in _STOP][:6]:
             or_terms.append({"name": {"$regex": tok, "$options": "i"}})
             or_terms.append({"product_name": {"$regex": tok, "$options": "i"}})
             or_terms.append({"description": {"$regex": tok, "$options": "i"}})
     if or_terms:
         filt["$or"] = or_terms
 
-    docs = await catalog_col.find(
-        filt,
-        {"_id": 0, "name": 1, "product_name": 1, "slug": 1,
-         "division_canonical": 1, "brochure_url": 1}
-    ).limit(50).to_list(50)
+    docs = await catalog_col.find(filt, proj).limit(50).to_list(50)
+
+    # If a confident division is set but token search was too narrow, fall back
+    # to the TOP products of that division (so "diagnostics" returns analyzers,
+    # not an empty result or cross-division noise).
+    if not docs and division_hint:
+        docs = await catalog_col.find(
+            {"status": {"$ne": "draft"},
+             "division_canonical": {"$regex": f"^{re.escape(division_hint)}$", "$options": "i"}},
+            proj,
+        ).sort("product_name", 1).limit(50).to_list(50)
+
     # Sort: with brochure first
     docs.sort(key=lambda d: (0 if d.get("brochure_url") else 1))
     return docs[:limit]
@@ -379,10 +397,21 @@ def _division_catalog_url(division_name: str) -> str:
 async def _enrich_reply_with_links(reply: str, ai_result: dict, query: str) -> str:
     """Append the most helpful links/brochures based on the AI's intent + division hint."""
     intent = ai_result.get("intent", "")
-    division = (ai_result.get("division_hint") or "").strip()
     # Only enrich when the user actually wants info/catalog/spec
     if intent not in ("CATALOG_REQUEST", "PRODUCT_SPEC", "PRICING", "BULK_QUOTE", "GENERAL"):
         return reply
+
+    # Prefer the division detected from the user's OWN words (deterministic keyword
+    # match) over the model's division_hint, which can be wrong (it once mapped a
+    # "diagnostics" request to Endo Surgery).
+    division = (ai_result.get("division_hint") or "").strip()
+    try:
+        from services.whatsapp_funnel import detect_division_from_text
+        detected = detect_division_from_text(query)
+        if detected:
+            division = detected
+    except Exception:
+        pass
 
     products = await _search_relevant_products(query, division_hint=division, limit=3)
     if not products and not division:
@@ -397,7 +426,7 @@ async def _enrich_reply_with_links(reply: str, ai_result: dict, query: str) -> s
     added = 0
     for p in products:
         brochure = p.get("brochure_url")
-        name = p.get("product_name") or p.get("name") or ""
+        name = p.get("product_name_display") or p.get("product_name") or p.get("name") or ""
         slug = p.get("slug")
         if brochure and added < 2:
             extras.append(f"📄 {name} brochure: {_public_brochure_url(brochure)}")
