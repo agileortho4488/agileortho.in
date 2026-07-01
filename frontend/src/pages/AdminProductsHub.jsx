@@ -5,12 +5,20 @@ import AdminProducts from "./AdminProducts";
 import AdminImports from "./AdminImports";
 import AdminBrochures from "./AdminBrochures";
 import AdminReview from "./AdminReview";
+import ReclassSuggestions from "./ReclassSuggestions";
+
+const ReviewQueueTab = () => (
+  <>
+    <ReclassSuggestions />
+    <AdminReview />
+  </>
+);
 
 const TABS = [
   { id: "catalog",   label: "Catalog",     icon: Package,        Component: AdminProducts },
   { id: "imports",   label: "CSV Import",  icon: FileUp,         Component: AdminImports },
   { id: "brochures", label: "Brochures",   icon: FileText,       Component: AdminBrochures },
-  { id: "review",    label: "Review Queue", icon: ClipboardCheck, Component: AdminReview },
+  { id: "review",    label: "Review Queue", icon: ClipboardCheck, Component: ReviewQueueTab },
 ];
 
 export default function AdminProductsHub() {

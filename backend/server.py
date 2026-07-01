@@ -32,6 +32,7 @@ from routes.outbound import router as outbound_router
 from routes.brochures import router as brochures_router
 from routes.seo_insights import router as seo_insights_router
 from routes.review_auto_publish import router as review_auto_publish_router
+from routes.mcp_bridge import router as mcp_bridge_router
 
 app = FastAPI(title="Agile Ortho API")
 
@@ -67,6 +68,7 @@ app.include_router(outbound_router)
 app.include_router(brochures_router)
 app.include_router(seo_insights_router)
 app.include_router(review_auto_publish_router)
+app.include_router(mcp_bridge_router)
 
 
 @app.on_event("startup")

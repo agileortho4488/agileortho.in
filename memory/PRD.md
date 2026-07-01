@@ -1,6 +1,23 @@
 # Agile Healthcare - B2B Medical Device Platform PRD
 
 
+## Recent Changes (Jul 1, 2026 — MCP catalog bridge: external agent can read SKUs + suggest division fixes)
+Lets another agent (another Emergent app / any MCP client) read the catalog and propose division corrections that land in the admin Review Queue for approval. Read + suggest only — the agent can never edit the live catalog.
+
+**Backend** (`routes/mcp_bridge.py`, registered in server.py):
+- API-key auth (`X-API-Key` = `MCP_API_KEY` in backend/.env, constant-time compare) — separate from admin JWT.
+- MCP endpoints: `GET /api/mcp/divisions`, `GET /api/mcp/skus` (search q/division/status), `GET /api/mcp/skus/{sku_code|slug}`, `GET /api/mcp/review-needed`, `POST /api/mcp/suggest-reclassification`.
+- Admin queue: `GET /api/admin/reclass-suggestions`, `POST .../{id}/approve` (applies division/category change + logs to promotion_log), `POST .../{id}/reject`. New collection `reclass_suggestions`.
+
+**MCP server** (`/app/mcp-server/agile_catalog_mcp.py` + README): FastMCP stdio server exposing `list_divisions`, `search_skus`, `get_sku`, `list_review_needed`, `suggest_reclassification`; talks to backend over HTTPS with the API key.
+
+**Frontend**: `pages/ReclassSuggestions.jsx` panel at the top of Products → Review Queue ("AI agent reclassification suggestions") with Apply/Reject; auto-hides when nothing is pending.
+
+**Verified (preview)**: 401 without key; divisions/search/review-needed return correct data; full round-trip agent-suggest → admin-approve → division changed → reverted; UI panel renders with pending item. MCP script syntax OK.
+
+**⚠️ Deploy notes**: (1) redeploy to expose on production; (2) `MCP_API_KEY` must exist in the PRODUCTION backend env — if `/api/mcp/*` returns 503 after deploy, the key isn't set in production. Key value is in backend/.env.
+
+
 ## Recent Changes (Jun 10, 2026 — Bot "training" upgrade: 5 enhancements)
 Implemented all five training improvements (`services/ai_lead_handler.py`, `routes/outbound.py`, `pages/AdminAIHandler.jsx`):
 
