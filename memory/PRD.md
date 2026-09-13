@@ -1,6 +1,22 @@
 # Agile Healthcare - B2B Medical Device Platform PRD
 
 
+## Recent Changes (Jul 1, 2026 — Positioning: Ortho-first brand, full-range fulfillment)
+Repositioned per owner decision (option C): market as orthopedic specialists while keeping the full Meril range visible.
+
+**Public site (`/app/next-app`)**:
+- `components/HomeHero.jsx`: H1 → "Orthopedic Implant Specialists for Hyderabad & Telangana"; subtitle leads with ortho + notes full Meril range.
+- `app/page.jsx`: SEO title/description ortho-first; divisions now sorted ortho-first (Trauma, Joint Replacement, Sports Medicine, Spine, Instruments → then rest by size); section heading "Orthopedics First — Full Meril Range"; footer link → `/full-range`.
+- `app/full-range/page.jsx` (NEW): SSG page "Beyond Orthopedics — the Complete Meril Portfolio" with two groups (Orthopedics Core + Wider Meril Range) + CDSCO/24h trust strip + breadcrumb schema.
+- `components/SiteHeader.jsx`: added "Full Range" nav (desktop + mobile); division dropdown reordered ortho-first.
+
+**Bot (`services/ai_lead_handler.py`)**: SYSTEM_PROMPT reframed — "orthopedic implant specialists AND authorized Meril master franchise"; divisions grouped Orthopedics core vs Wider range; still confirms any division on request (never denies diagnostics etc.).
+
+**Verified (local next dev)**: `/` and `/full-range` render 200 with new copy, ortho-first ordering, divisions loaded, nav link present, no errors. Backend `ai_lead_handler` imports clean.
+
+**⚠️ Two deploys needed**: (1) **Vercel** redeploy for the public site (`next-app`); (2) **jointsmart** backend redeploy for the bot prompt change.
+
+
 ## Recent Changes (Jul 1, 2026 — MCP catalog bridge: external agent can read SKUs + suggest division fixes)
 Lets another agent (another Emergent app / any MCP client) read the catalog and propose division corrections that land in the admin Review Queue for approval. Read + suggest only — the agent can never edit the live catalog.
 

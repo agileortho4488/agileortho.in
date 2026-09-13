@@ -14,14 +14,14 @@ import { COMPANY } from "@/lib/constants";
 const DIVISIONS = [
   { name: "Trauma", slug: "trauma", icon: Bone },
   { name: "Joint Replacement", slug: "joint-replacement", icon: Activity },
-  { name: "Cardiovascular", slug: "cardiovascular", icon: HeartPulse },
-  { name: "Diagnostics", slug: "diagnostics", icon: Microscope },
   { name: "Spine", slug: "spine", icon: Bone },
   { name: "Sports Medicine", slug: "sports-medicine", icon: Dumbbell },
+  { name: "Instruments", slug: "instruments", icon: Wrench },
+  { name: "Cardiovascular", slug: "cardiovascular", icon: HeartPulse },
+  { name: "Diagnostics", slug: "diagnostics", icon: Microscope },
   { name: "Endo Surgery", slug: "endo-surgery", icon: Scissors },
   { name: "ENT", slug: "ent", icon: EarOff },
   { name: "Infection Prevention", slug: "infection-prevention", icon: ShieldCheck },
-  { name: "Instruments", slug: "instruments", icon: Wrench },
   { name: "Urology", slug: "urology", icon: Droplets },
   { name: "Critical Care", slug: "critical-care", icon: Heart },
   { name: "Peripheral Intervention", slug: "peripheral-intervention", icon: GitBranch },
@@ -161,6 +161,9 @@ export default function SiteHeader() {
             <Link href="/districts" className="text-sm font-medium tracking-wide text-white/80 hover:text-white transition-colors">
               For Hospitals
             </Link>
+            <Link href="/full-range" className="text-sm font-medium tracking-wide text-white/80 hover:text-white transition-colors" data-testid="nav-full-range">
+              Full Range
+            </Link>
             <Link href="/guides" className="text-sm font-medium tracking-wide text-white/80 hover:text-white transition-colors" data-testid="nav-guides">
               Guides
             </Link>
@@ -221,6 +224,7 @@ export default function SiteHeader() {
                 </div>
               )}
               <Link href="/districts" onClick={closeMobile} className="px-3 py-3 text-sm font-medium text-white/80">For Hospitals</Link>
+              <Link href="/full-range" onClick={closeMobile} className="px-3 py-3 text-sm font-medium text-white/80">Full Range</Link>
               <Link href="/guides" onClick={closeMobile} className="px-3 py-3 text-sm font-medium text-white/80">Guides</Link>
               <Link href="/about" onClick={closeMobile} className="px-3 py-3 text-sm font-medium text-white/80">About</Link>
               <Link href="/contact" onClick={closeMobile} className="px-3 py-3 text-sm font-medium text-white/80">Contact</Link>

@@ -66,9 +66,9 @@ export default function HomeHero({ totalProducts = 810, divisionCount = 13 }) {
               style={{ fontFamily: "Outfit" }}
               data-testid="hero-title"
             >
-              Meril Medical
+              Orthopedic Implant
               <br />
-              <span className="text-gradient-gold font-medium">Devices</span> for
+              <span className="text-gradient-gold font-medium">Specialists</span> for
               <br />
               Hyderabad &amp; Telangana
             </motion.h1>
@@ -80,8 +80,8 @@ export default function HomeHero({ totalProducts = 810, divisionCount = 13 }) {
               className="mt-6 text-base sm:text-lg text-white/70 max-w-lg leading-[1.75]"
               data-testid="hero-subtitle"
             >
-              Browse <span className="text-white font-semibold">{totalProducts}+</span> verified products across{" "}
-              <span className="text-white font-semibold">{divisionCount}</span> clinical divisions. Serving hospitals and clinics in all 33 districts.
+              Telangana's authorized <span className="text-white font-semibold">Meril orthopedic</span> distributor — trauma, joint replacement, spine &amp; sports medicine. Plus the full Meril range across{" "}
+              <span className="text-white font-semibold">{divisionCount}</span> divisions, delivered to hospitals in all 33 districts.
             </motion.p>
 
             <motion.div

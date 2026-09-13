@@ -397,7 +397,7 @@ async def handle_wa_incoming(phone: str, message_text: str, customer_name: str =
     # --- 1) Conversational AI is now the PRIMARY first-touch handler. The
     #        numbered catalog menu only runs when the user EXPLICITLY asks for
     #        it ("menu"/"catalog") or is already mid-navigation in the funnel.
-    from services.whatsapp_funnel import try_handle_funnel, _get_funnel_state, _set_funnel_state
+    from services.whatsapp_funnel import _get_funnel_state, _set_funnel_state
     text_l = (message_text or "").strip().lower()
     explicit_menu = text_l in ("menu", "catalog", "catalogue", "product list", "see catalog", "show catalog")
     # A greeting must ALWAYS route to the conversational AI, even for returning

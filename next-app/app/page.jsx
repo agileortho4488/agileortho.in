@@ -30,14 +30,14 @@ const DIVISION_ICONS = {
 };
 
 export const metadata = {
-  title: "Orthopedic Implants Distributor in Hyderabad — Meril Medical Devices Telangana",
+  title: "Orthopedic Implants Distributor in Hyderabad — Trauma, Knee & Hip | Meril Telangana",
   description:
-    "Buy Meril orthopedic implants, trauma plates, knee & hip replacement, cardiovascular stents and 810+ CDSCO-approved medical devices in Hyderabad. Authorized Meril Life Sciences master franchise serving hospitals across all 33 Telangana districts. Fast B2B delivery, bulk pricing.",
+    "Orthopedic implant specialists in Hyderabad — Meril trauma plates, knee & hip replacement, spine and sports medicine implants. Authorized Meril Life Sciences master franchise serving hospitals across all 33 Telangana districts, with the full Meril range (cardio, diagnostics, endo-surgery & more) also available. Fast B2B delivery, bulk pricing.",
   alternates: { canonical: "/" },
   openGraph: {
-    title: "Orthopedic Implants Distributor Hyderabad | Meril Telangana — Agile Healthcare",
+    title: "Orthopedic Implant Specialists Hyderabad | Meril Distributor Telangana — Agile Healthcare",
     description:
-      "810+ Meril medical devices across 13 clinical divisions. Authorized master franchise distributor for hospitals across Telangana — orthopedic, trauma, cardio, joint replacement, diagnostics & more.",
+      "Orthopedic-first Meril distributor — trauma, joint replacement, spine & sports medicine — plus the complete Meril range across 13 divisions for hospitals across Telangana.",
     url: "https://www.agileortho.in/",
     type: "website",
   },
@@ -51,6 +51,15 @@ export default async function Home() {
   const divisions = divisionsRes?.divisions || [];
   const featuredProducts = productsRes?.products || [];
   const totalProducts = divisions.reduce((s, d) => s + (d.product_count || 0), 0) || 810;
+
+  // Ortho-first ordering: lead with orthopedic divisions, then the rest by size.
+  const ORTHO_ORDER = ["Trauma", "Joint Replacement", "Sports Medicine", "Spine", "Instruments"];
+  const orderedDivisions = [...divisions].sort((a, b) => {
+    const ra = ORTHO_ORDER.indexOf(a.name); const rb = ORTHO_ORDER.indexOf(b.name);
+    const pa = ra === -1 ? 99 : ra; const pb = rb === -1 ? 99 : rb;
+    if (pa !== pb) return pa - pb;
+    return (b.product_count || 0) - (a.product_count || 0);
+  });
 
   // Page-level schema: FAQPage (captures featured snippets) + BreadcrumbList.
   // Sitewide Organization/LocalBusiness/WebSite live in layout.jsx so they
@@ -164,18 +173,18 @@ export default async function Home() {
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
           <FadeUp>
             <div className="text-center mb-12">
-              <span className="text-xs font-bold text-[#D4AF37] tracking-[0.2em] uppercase">Product Divisions</span>
+              <span className="text-xs font-bold text-[#D4AF37] tracking-[0.2em] uppercase">Our Specialty</span>
               <h2 className="mt-2 text-2xl sm:text-3xl lg:text-4xl font-medium tracking-tight text-white" style={{ fontFamily: "Outfit" }}>
-                Meril Clinical Divisions
+                Orthopedics First — Full Meril Range
               </h2>
-              <p className="mt-3 text-sm text-white/50 max-w-md mx-auto">
-                Select a division to explore verified products with specifications and SKU details
+              <p className="mt-3 text-sm text-white/50 max-w-lg mx-auto">
+                We&apos;re orthopedic implant specialists — trauma, joint replacement, spine &amp; sports medicine. As a Meril master franchise, we also supply the complete portfolio across every division.
               </p>
             </div>
           </FadeUp>
 
           <StaggerContainer className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 sm:gap-6">
-            {divisions.map((div) => {
+            {orderedDivisions.map((div) => {
               const Icon = DIVISION_ICONS[div.name] || Bone;
               return (
                 <StaggerItem key={div.name}>
@@ -201,8 +210,8 @@ export default async function Home() {
           </StaggerContainer>
 
           <div className="text-center mt-10">
-            <Link href="/catalog" className="group inline-flex items-center gap-2 text-sm text-[#D4AF37] hover:text-[#F2C94C] font-medium transition-colors">
-              View Full Catalog <ArrowRight size={14} className="group-hover:translate-x-1 transition-transform" />
+            <Link href="/full-range" className="group inline-flex items-center gap-2 text-sm text-[#D4AF37] hover:text-[#F2C94C] font-medium transition-colors">
+              See the full Meril range <ArrowRight size={14} className="group-hover:translate-x-1 transition-transform" />
             </Link>
           </div>
         </div>

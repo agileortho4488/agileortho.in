@@ -355,11 +355,11 @@ async def upload_pdf(file: UploadFile = File(...), _=Depends(admin_required)):
     if not file.filename.lower().endswith(".pdf"):
         raise HTTPException(400, "Only PDF files are accepted")
 
-    os.makedirs("/app/backend/uploads", exist_ok=True)
-    file_path = f"/app/backend/uploads/{uuid.uuid4().hex}_{file.filename}"
     content = await file.read()
-    with open(file_path, "wb") as f:
-        f.write(content)
+    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=f"_{file.filename}")
+    tmp.write(content)
+    tmp.close()
+    file_path = tmp.name
 
     import_doc = {
         "filename": file.filename,
